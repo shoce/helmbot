@@ -839,7 +839,7 @@ func ServerPackagesUpdate() (err error) {
 					}
 				}
 			}
-			p.perr(F("chartauthuser[%s] chartauthpass[%s]"))
+			p.perr(F("chartauthuser[%s] chartauthpass[%s]", chartauthuser, chartauthpass))
 			if chartauthuser!="" {
 				if charturl, err := url.Parse(p.ChartAddress); err!=nil {
 					p.perr(F("ERROR url.Parse %+v", err))
