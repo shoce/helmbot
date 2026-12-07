@@ -10,6 +10,7 @@ ChartVersionPrefix
 drlatestyaml hrclient
 registry.NewClient installstatus
 ImagesValues diff term signal Wait
+ChartAuth
 */
 /*
 GoGet
@@ -68,11 +69,11 @@ import (
 )
 
 const (
-	SP   = " "
+	SP = " "
 	SPAC = "    "
-	TAB  = "\t"
-	NL   = "\n"
-	CR   = "\r"
+	TAB = "\t"
+	NL = "\n"
+	CR = "\r"
 
 	ListenAddrDefault       = ":80"
 	HealthListenAddrDefault = ":81"
@@ -135,6 +136,8 @@ var (
 	FI = strconv.FormatInt
 	EF = fmt.Errorf
 	pout = fmt.Print
+	exit = os.Exit
+	args = os.Args[1:]
 )
 
 func init() {
@@ -148,7 +151,7 @@ func init() {
 	UpdateHashIdRe, err = regexp.Compile(UpdateHashIdReString)
 	if err!=nil {
 		perr(F("ERROR regexp [%s] compile %v", UpdateHashIdReString, err))
-		os.Exit(1)
+		exit(1)
 	}
 
 	if os.Getenv("VERBOSE")!="" {
@@ -170,22 +173,22 @@ func init() {
 	ServerHostname = os.Getenv("ServerHostname")
 	if ServerHostname=="" {
 		perr(F("ERROR empty ServerHostname env var"))
-		os.Exit(1)
+		exit(1)
 	}
 
 	ConfigDir = os.Getenv("ConfigDir")
 	perr(F("DEBUG ConfigDir [%s]", ConfigDir))
 	if ConfigDir=="" {
 		perr(F("ERROR empty ConfigDir env var"))
-		os.Exit(1)
+		exit(1)
 	}
 	if !filepath.IsAbs(ConfigDir) {
 		perr(F("ERROR ConfigDir [%s] must be an absolute path", ConfigDir))
-		os.Exit(1)
+		exit(1)
 	}
 	if !dirExists(ConfigDir) {
 		perr(F("ERROR ConfigDir [%s] does not exist", ConfigDir))
-		os.Exit(1)
+		exit(1)
 	}
 
 	ConfigFilename = os.Getenv("ConfigFilename")
@@ -196,13 +199,13 @@ func init() {
 	if v := os.Getenv("PackagesUpgradeInterval"); v!="" {
 		if d, err := time.ParseDuration(v); err!=nil {
 			perr(F("ERROR parse duration PackagesUpgradeInterval [%s] %v", v, err))
-			os.Exit(1)
+			exit(1)
 		} else {
 			PackagesUpgradeInterval = d
 		}
 	} else {
 		perr(F("ERROR empty PackagesUpgradeInterval env var"))
-		os.Exit(1)
+		exit(1)
 	}
 	perr(F("DEBUG PackagesUpgradeInterval <%s>", PackagesUpgradeInterval))
 
@@ -211,7 +214,7 @@ func init() {
 		perr(F("WARNING empty ValuesS3Url env var"))
 	} else if u, err := url.Parse(ValuesS3Url); err!=nil {
 		perr(F("ERROR ValuesS3Url [%s] parse %v", ValuesS3Url, err))
-		os.Exit(1)
+		exit(1)
 	} else {
 		ValuesS3UrlHost = u.Host
 		ValuesS3UrlPath = u.Path
@@ -243,7 +246,7 @@ func init() {
 	TgToken = os.Getenv("TgToken")
 	if TgToken=="" {
 		perr(F("ERROR empty TgToken env var"))
-		os.Exit(1)
+		exit(1)
 	}
 
 	if TgToken!="" {
@@ -251,13 +254,13 @@ func init() {
 		userid, err := strconv.Atoi(botuserid)
 		if err!=nil {
 			perr(F("ERROR invalid bot user id [%s]", botuserid))
-			os.Exit(1)
+			exit(1)
 		}
 		TgBotUserId = int64(userid)
 	}
 	if TgBotUserId == 0 {
 		perr(F("ERROR empty or invalid bot user id"))
-		os.Exit(1)
+		exit(1)
 	}
 
 	TgAdminMention = os.Getenv("TgAdminMention")
@@ -290,7 +293,7 @@ func init() {
 	}
 	if len(TgChatIds) == 0 && TgWebhookUrl!="" {
 		perr(F("ERROR empty or invalid TgChatIds env var"))
-		os.Exit(1)
+		exit(1)
 	}
 
 	for _, i := range strings.Fields(os.Getenv("TgBossUserIds")) {
@@ -305,7 +308,7 @@ func init() {
 	}
 	if len(TgBossUserIds) == 0 {
 		perr(F("ERROR empty or invalid TgBossUserIds env var"))
-		os.Exit(1)
+		exit(1)
 	}
 }
 
@@ -341,7 +344,7 @@ func main() {
 		perr(F("DEBUG TgWebhookUrl [%s] is not empty so setting webhook with telegram to receive updates", TgWebhookUrl))
 		if err := TgSetWebhook(TgWebhookUrl, []string{"message", "channel_post"}, TgWebhookToken); err!=nil {
 			perr(F("ERROR TgSetWebhook %+v", err))
-			os.Exit(1)
+			exit(1)
 		}
 		
 		http.HandleFunc("/", Webhook)
@@ -400,7 +403,7 @@ func CheckChanSigTerm() {
 	case <-ChanSigTerm:
 		perr("RECEIVED TERM SIGNAL")
 		perr("SHUTTING DOWN")
-		os.Exit(0)
+		exit(0)
 	default:
 	}
 }
@@ -735,8 +738,8 @@ func ServerPackagesUpdate() (err error) {
 		}
 		p.perr(F("DEBUG chartdownloader RepositoryCache[%s] ContentCache[%s]", chartdownloader.RepositoryCache, chartdownloader.ContentCache))
 		chartdownloader.Options = append(chartdownloader.Options, helmgetter.WithUserAgent("helmbot"))
-		if p.ChartRepo.Address!="" && p.ChartRepo.Username!="" {
-			chartdownloader.Options = append(chartdownloader.Options, helmgetter.WithBasicAuth(p.ChartRepo.Username, p.ChartRepo.Password))
+		if p.ChartRepo.Address!="" && p.ChartRepo.User!="" {
+			chartdownloader.Options = append(chartdownloader.Options, helmgetter.WithBasicAuth(p.ChartRepo.User, p.ChartRepo.Pass))
 		}
 		
 		if p.ChartRepo.Address!="" {
@@ -745,8 +748,8 @@ func ServerPackagesUpdate() (err error) {
 				&helmrepo.Entry{
 					Name: F("helm.%s.%s", p.ChartName, p.EnvName),
 					URL: p.ChartRepo.Address,
-					Username: p.ChartRepo.Username,
-					Password: p.ChartRepo.Password,
+					Username: p.ChartRepo.User,
+					Password: p.ChartRepo.Pass,
 					InsecureSkipTLSVerify: false,
 					PassCredentialsAll: false,
 				},
@@ -824,17 +827,30 @@ func ServerPackagesUpdate() (err error) {
 			
 		} else if p.ChartAddress!="" {
 			
-			chartaddress := p.ChartAddress
-			chartaddress = strings.TrimPrefix(chartaddress, "https://")
-			chartaddress = strings.TrimPrefix(chartaddress, "oci://")
-			if p.ChartAuth.Username!="" {
+			chartauthuser := p.ChartAuth.User
+			chartauthpass := p.ChartAuth.Pass
+			if chartauthuser=="" && chartauthpass=="" {
+				for _, ca := range Config.ChartAuth {
+					if ca.AddressPrefix!="" && strings.HasPrefix(p.ChartAddress, ca.AddressPrefix) {
+						p.perr(F("ChartAddress [%s] matches prefix [%s]", p.ChartAddress, ca.AddressPrefix))
+						chartauthuser = ca.User
+						chartauthpass = ca.Pass
+						break
+					}
+				}
+			}
+			p.perr(F("chartauthuser[%s] chartauthpass[%s]"))
+			if chartauthuser!="" {
 				if charturl, err := url.Parse(p.ChartAddress); err!=nil {
 					p.perr(F("ERROR url.Parse %+v", err))
 				} else {
-					err := hrclient.Login(charturl.Host, helmregistry.LoginOptBasicAuth(p.ChartAuth.Username, p.ChartAuth.Password))
+					err := hrclient.Login(charturl.Host, helmregistry.LoginOptBasicAuth(chartauthuser, chartauthpass))
 					if err!=nil { p.perr(F("ERROR hrclient.Login %+v", err)) }
 				}
 			}
+			chartaddress := p.ChartAddress
+			chartaddress = strings.TrimPrefix(chartaddress, "https://")
+			chartaddress = strings.TrimPrefix(chartaddress, "oci://")
 			tags, err := hrclient.Tags(chartaddress)
 			if err!=nil { return EF("hrclient.Tags %v", err) }
 			if len(tags) == 0 { return EF("ChartAddress [%s] empty tags list", p.ChartAddress, err) }
@@ -1647,13 +1663,13 @@ type PackageConfig struct {
 	ChartLocalFilename string `yaml:"ChartLocalFilename"`
 	ChartAddress string `yaml:"ChartAddress"`
 	ChartAuth struct {
-		Username string `yaml:"Username"`
-		Password string `yaml:"Password"`
+		User string `yaml:"User"`
+		Pass string `yaml:"Pass"`
 	} `yaml:"ChartAuth"`
 	ChartRepo struct {
 		Address string `yaml:"Address"`
-		Username string `yaml:"Username"`
-		Password string `yaml:"Password"`
+		User string `yaml:"User"`
+		Pass string `yaml:"Pass"`
 	} `yaml:"ChartRepo"`
 	
 	TgChatId   *int64  `yaml:"TgChatId,omitempty"`
@@ -1780,7 +1796,14 @@ type ServerConfig struct {
 	DryRun *bool `yaml:"DryRun,omitempty"`
 }
 
+type ChartAuthItem struct {
+	AddressPrefix string `yaml:"AddressPrefix"`
+	User string `yaml:"User"`
+	Pass string `yaml:"Pass"`
+}
+
 type HelmbotConfig struct {
+	ChartAuth []ChartAuthItem `yaml:"ChartAuth"`
 	DrLatestYaml []DrLatestYamlItem `yaml:"DrLatestYaml"`
 	Servers []ServerConfig `yaml:"Servers"`
 }
