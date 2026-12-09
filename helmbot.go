@@ -140,263 +140,6 @@ var (
 	args = os.Args[1:]
 )
 
-func init() {
-	var err error
-
-	perr(F("helmbot version [%s]", VERSION))
-
-	HOSTNAME, err = os.Hostname()
-	perr(F("HOSTNAME [%s]", HOSTNAME))
-
-	UpdateHashIdRe, err = regexp.Compile(UpdateHashIdReString)
-	if err!=nil {
-		perr(F("ERROR regexp [%s] compile %v", UpdateHashIdReString, err))
-		exit(1)
-	}
-
-	if os.Getenv("VERBOSE")!="" {
-		VERBOSE = true
-		perr(F("VERBOSE <%t>", VERBOSE))
-	}
-
-	if os.Getenv("DEBUG")!="" {
-		DEBUG = true
-		perr(F("DEBUG <%t>", DEBUG))
-		tg.DEBUG = DEBUG
-		// SET VERBOSE IF DEBUG
-		if !VERBOSE {
-			VERBOSE = true
-			perr(F("VERBOSE <%t>", VERBOSE))
-		}
-	}
-
-	ServerHostname = os.Getenv("ServerHostname")
-	if ServerHostname=="" {
-		perr(F("ERROR empty ServerHostname env var"))
-		exit(1)
-	}
-
-	ConfigDir = os.Getenv("ConfigDir")
-	perr(F("DEBUG ConfigDir [%s]", ConfigDir))
-	if ConfigDir=="" {
-		perr(F("ERROR empty ConfigDir env var"))
-		exit(1)
-	}
-	if !filepath.IsAbs(ConfigDir) {
-		perr(F("ERROR ConfigDir [%s] must be an absolute path", ConfigDir))
-		exit(1)
-	}
-	if !dirExists(ConfigDir) {
-		perr(F("ERROR ConfigDir [%s] does not exist", ConfigDir))
-		exit(1)
-	}
-
-	ConfigFilename = os.Getenv("ConfigFilename")
-	perr(F("DEBUG ConfigFilename [%s]", ConfigFilename))
-	HostConfigFilename = os.Getenv("HostConfigFilename")
-	perr(F("DEBUG HostConfigFilename [%s]", HostConfigFilename))
-
-	if v := os.Getenv("PackagesUpgradeInterval"); v!="" {
-		if d, err := time.ParseDuration(v); err!=nil {
-			perr(F("ERROR parse duration PackagesUpgradeInterval [%s] %v", v, err))
-			exit(1)
-		} else {
-			PackagesUpgradeInterval = d
-		}
-	} else {
-		perr(F("ERROR empty PackagesUpgradeInterval env var"))
-		exit(1)
-	}
-	perr(F("DEBUG PackagesUpgradeInterval <%s>", PackagesUpgradeInterval))
-
-	ValuesS3Url = os.Getenv("ValuesS3Url")
-	if ValuesS3Url=="" {
-		perr(F("WARNING empty ValuesS3Url env var"))
-	} else if u, err := url.Parse(ValuesS3Url); err!=nil {
-		perr(F("ERROR ValuesS3Url [%s] parse %v", ValuesS3Url, err))
-		exit(1)
-	} else {
-		ValuesS3UrlHost = u.Host
-		ValuesS3UrlPath = u.Path
-	}
-	perr(F("DEBUG ValuesS3Url [%s]", ValuesS3Url))
-
-	ValuesS3User = os.Getenv("ValuesS3User")
-	if ValuesS3User=="" && ValuesS3UrlHost!="" {
-		perr(F("WARNING empty ValuesS3User env var"))
-	}
-
-	ValuesS3Pass = os.Getenv("ValuesS3Pass")
-	if ValuesS3Pass=="" && ValuesS3UrlHost!="" {
-		perr(F("WARNING empty ValuesS3Pass env var"))
-	}
-
-	ListenAddr = os.Getenv("ListenAddr")
-	if ListenAddr=="" {
-		ListenAddr = ListenAddrDefault
-	}
-
-	if v := os.Getenv("TgApiUrl"); v!="" {
-		TgApiUrl = v
-		tg.ApiUrl = TgApiUrl
-	}
-	perr(F("TgApiUrl [%s]", TgApiUrl))
-	perr(F("tg.ApiUrl [%s]", tg.ApiUrl))
-
-	TgToken = os.Getenv("TgToken")
-	if TgToken=="" {
-		perr(F("ERROR empty TgToken env var"))
-		exit(1)
-	}
-
-	if TgToken!="" {
-		botuserid := strings.Split(TgToken, ":")[0]
-		userid, err := strconv.Atoi(botuserid)
-		if err!=nil {
-			perr(F("ERROR invalid bot user id [%s]", botuserid))
-			exit(1)
-		}
-		TgBotUserId = int64(userid)
-	}
-	if TgBotUserId == 0 {
-		perr(F("ERROR empty or invalid bot user id"))
-		exit(1)
-	}
-
-	TgAdminMention = os.Getenv("TgAdminMention")
-	if TgAdminMention=="" {
-		perr(F("WARNING empty TgAdminMention env var"))
-	}
-
-	TgWebhookHost = os.Getenv("TgWebhookHost")
-	if TgWebhookHost=="" {
-		perr(F("WARNING empty TgWebhookHost env var"))
-	}
-
-	TgWebhookUrl = os.Getenv("TgWebhookUrl")
-	perr(F("DEBUG TgWebhookUrl [%s]", TgWebhookUrl))
-
-	TgWebhookToken = os.Getenv("TgWebhookToken")
-	if TgWebhookToken=="" {
-		perr(F("WARNING empty TgWebhookToken env var"))
-	}
-
-	for _, i := range strings.Fields(os.Getenv("TgChatIds")) {
-		if i=="" {
-			continue
-		}
-		chatid, err := strconv.Atoi(i)
-		if err!=nil || chatid == 0 {
-			perr(F("WARNING invalid chat id [%s]", i))
-		}
-		TgChatIds = append(TgChatIds, int64(chatid))
-	}
-	if len(TgChatIds) == 0 && TgWebhookUrl!="" {
-		perr(F("ERROR empty or invalid TgChatIds env var"))
-		exit(1)
-	}
-
-	for _, i := range strings.Fields(os.Getenv("TgBossUserIds")) {
-		if i=="" {
-			continue
-		}
-		userid, err := strconv.Atoi(i)
-		if err!=nil || userid == 0 {
-			perr(F("WARNING invalid user id [%s]", i))
-		}
-		TgBossUserIds = append(TgBossUserIds, int64(userid))
-	}
-	if len(TgBossUserIds) == 0 {
-		perr(F("ERROR empty or invalid TgBossUserIds env var"))
-		exit(1)
-	}
-}
-
-// TODO tglog replacement for logging to a web page
-
-func main() {
-	
-	go func() {
-
-		healthmux := http.NewServeMux()
-		healthmux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-			health := map[string]interface{}{
-				"ok":                      true,
-				"PackagesUpgradeInterval": PackagesUpgradeInterval.String(),
-				"ServerPackagesUpdateAgo": time.Since(ServerPackagesUpdateLastRun).Truncate(time.Second).String(),
-			}
-			w.Header().Set("Content-Type", "application/json")
-			if err := json.NewEncoder(w).Encode(health); err!=nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
-			}
-		})
-		for {
-			if err := http.ListenAndServe(HealthListenAddrDefault, healthmux); err!=nil {
-				perr(F("ERROR healthmux %+v", err))
-				time.Sleep(time.Second)
-			}
-		}
-	
-	}()
-	
-	if TgWebhookUrl!="" {
-		
-		perr(F("DEBUG TgWebhookUrl [%s] is not empty so setting webhook with telegram to receive updates", TgWebhookUrl))
-		if err := TgSetWebhook(TgWebhookUrl, []string{"message", "channel_post"}, TgWebhookToken); err!=nil {
-			perr(F("ERROR TgSetWebhook %+v", err))
-			exit(1)
-		}
-		
-		http.HandleFunc("/", Webhook)
-		
-		go func() {
-			for {
-				perr(F("webhook serving requests on [%s]", ListenAddr))
-				err := http.ListenAndServe(ListenAddr, nil)
-				if err!=nil {
-					perr(F("ERROR webhook ListenAndServe %+v", err))
-				}
-				retryinterval := 11 * time.Second
-				perr(F("webhook retrying ListenAndServe in <%s>", retryinterval))
-				time.Sleep(retryinterval)
-			}
-		}()
-		
-	} else {
-		
-		perr(F("TgWebhookUrl is empty so this instance will not register telegram webhook"))
-		
-	}
-	
-	ChanSigTerm = make(chan os.Signal, 1)
-	signal.Notify(ChanSigTerm, syscall.SIGTERM, os.Interrupt)
-	defer signal.Stop(ChanSigTerm)
-	
-	go func() {
-		ticker := time.NewTicker(PackagesUpgradeInterval)
-		
-		for {
-			CheckChanSigTerm()
-			
-			ServerPackagesUpdateLastRun = time.Now()
-			
-			err := ServerPackagesUpdate()
-			if err!=nil {
-				perr(F("ERROR packages update %+v", err))
-			}
-			
-			perr(F("DEBUG packages sleeping"))
-			<-ticker.C
-			perr(F("DEBUG ---"))
-		}
-	}()
-	
-	perr(F("start done"))
-	
-	select {}
-	
-}
-
 func CheckChanSigTerm() {
 	//perr("DEBUG checking term signal channel")
 	select {
@@ -600,25 +343,27 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 
 func ServerPackagesUpdate() (err error) {
 	
-	if err := GetValuesTextFile("paused", nil, false); err==nil {
+	err = GetValuesTextFile("paused", nil, false)
+	if err==nil {
 		// paused packages update - return with no error
-		perr(F("VERBOSE packages update paused"))
+		perr(F("packages update paused"))
 		return nil
 	}
 	
 	if ConfigFilename!="" {
-		if err := GetValues(ConfigFilename, nil, &Config); err!=nil {
-			return err
-		}
+		err = GetValues(ConfigFilename, nil, &Config)
+		perr(F("GetValues [%s] err {%v}", ConfigFilename, err))
+		if err!=nil { return err }
 	}
 	
 	if HostConfigFilename!="" {
-		if err := GetValues(HostConfigFilename, nil, &Config); err!=nil {
-			return err
-		}
+		err = GetValues(HostConfigFilename, nil, &Config)
+		perr(F("GetValues [%s] err {%v}", HostConfigFilename, err))
+		if err!=nil { return err }
 	}
 	
-	GetValuesFile(ConfigLocalFilename, nil, &ConfigLocal)
+	err = GetValuesFile(ConfigLocalFilename, nil, &ConfigLocal)
+	perr(F("GetValues [%s] err {%v}", ConfigLocalFilename, err))
 	
 	for _, d := range ConfigLocal.DrLatestYaml {
 		Config.DrLatestYaml = append(Config.DrLatestYaml, d)
@@ -636,9 +381,8 @@ func ServerPackagesUpdate() (err error) {
 	helmactioncfg := helmaction.NewConfiguration(
 		helmaction.ConfigurationSetLogger(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	)
-	if err := helmactioncfg.Init(helmenvsettings.RESTClientGetter(), "", ""); err!=nil {
-		return err
-	}
+	err = helmactioncfg.Init(helmenvsettings.RESTClientGetter(), "", "")
+	if err!=nil { return err }
 	installedreleases, err := helmaction.NewList(helmactioncfg).Run()
 	if err!=nil { return err }
 	
@@ -668,7 +412,8 @@ func ServerPackagesUpdate() (err error) {
 	
 	for _, p := range Packages {
 		
-		if err := GetValuesTextFile(p.PausedFilename(), nil, false); err==nil {
+		err = GetValuesTextFile(p.PausedFilename(), nil, false)
+		if err==nil {
 			// paused package update - skip with no error
 			p.perr(F("DEBUG update paused"))
 			continue
@@ -679,7 +424,8 @@ func ServerPackagesUpdate() (err error) {
 		//
 		
 		var PermitHash string
-		if err := GetValuesText(p.ValuesPermitHashFilename(), &PermitHash, true); err!=nil {
+		err = GetValuesText(p.ValuesPermitHashFilename(), &PermitHash, true)
+		if err!=nil {
 			p.perr(F("ERROR GetValuesText %v", err))
 		}
 		
@@ -714,10 +460,13 @@ func ServerPackagesUpdate() (err error) {
 		
 		if p.LocalValues==nil {
 			if *p.GlobalValuesEnable {
-				if err := GetValues(p.GlobalValuesFilename(), &p.GlobalValuesText, &p.GlobalValues); err!=nil { return err }
+				err = GetValues(p.GlobalValuesFilename(), &p.GlobalValuesText, &p.GlobalValues)
+				if err!=nil { return err }
 			}
-			if err := GetValues(p.ValuesFilename(), &p.ValuesText, &p.Values); err!=nil { return err }
-			if err := GetValues(p.EnvValuesFilename(), &p.EnvValuesText, &p.EnvValues); err!=nil { return err }
+			err = GetValues(p.ValuesFilename(), &p.ValuesText, &p.Values)
+			if err!=nil { return err }
+			err = GetValues(p.EnvValuesFilename(), &p.EnvValuesText, &p.EnvValues)
+			if err!=nil { return err }
 		}
 		
 		//
@@ -771,7 +520,7 @@ func ServerPackagesUpdate() (err error) {
 			var repochartversion *helmrepo.ChartVersion
 			for repochartname, repochartversions := range idx.Entries {
 				if repochartname != p.ChartName { continue }
-				if len(repochartversions) == 0 {
+				if len(repochartversions)==0 {
 					return EF("chart repo index [%s] no chart versions", indexfilepath)
 				}
 				sort.Sort(sort.Reverse(repochartversions))
@@ -957,7 +706,8 @@ func ServerPackagesUpdate() (err error) {
 		// UPDATE TIMESTAMP
 		//
 		
-		if err := os.Chtimes(updatetimestampfilename, timenow, timenow); os.IsNotExist(err) {
+		err = os.Chtimes(updatetimestampfilename, timenow, timenow)
+		if os.IsNotExist(err) {
 			if f, err := os.Create(updatetimestampfilename); err==nil {
 				f.Close()
 			} else {
@@ -988,7 +738,8 @@ func ServerPackagesUpdate() (err error) {
 		//
 		
 		var ValuesDeployedHash string
-		if err := GetValuesText(p.ValuesDeployedHashFilename(), &ValuesDeployedHash, true); err!=nil {
+		err = GetValuesText(p.ValuesDeployedHashFilename(), &ValuesDeployedHash, true)
+		if err!=nil {
 			p.perr(F("ERROR GetValuesText %s", err))
 			continue
 		}
@@ -1010,7 +761,8 @@ func ServerPackagesUpdate() (err error) {
 		//
 		
 		var ValuesReportedHash string
-		if err := GetValuesText(p.ValuesReportedHashFilename(), &ValuesReportedHash, true); err!=nil {
+		err = GetValuesText(p.ValuesReportedHashFilename(), &ValuesReportedHash, true)
+		if err!=nil {
 			p.perr(F("ERROR GetValuesText %v", err))
 		}
 		p.perr(F("DEBUG ValuesHash [%s] ValuesReportedHash [%s] ValuesDeployedHash [%s] PermitHash [%s]", p.ValuesHash, ValuesReportedHash, ValuesDeployedHash, PermitHash))
@@ -1026,18 +778,22 @@ func ServerPackagesUpdate() (err error) {
 
 		if p.LocalValues==nil {
 			if *p.GlobalValuesEnable {
-				if err := GetValuesTextFile(filepath.Join(p.FullName(), p.GlobalValuesFilename()), &DeployedGlobalValuesText, false); err!=nil {
+				err = GetValuesTextFile(filepath.Join(p.FullName(), p.GlobalValuesFilename()), &DeployedGlobalValuesText, false)
+				if err!=nil {
 					p.perr(F("ERROR GetValuesTextFile %v", err))
 				}
 			}
-			if err := GetValuesTextFile(filepath.Join(p.FullName(), p.ValuesFilename()), &DeployedValuesText, false); err!=nil {
+			err = GetValuesTextFile(filepath.Join(p.FullName(), p.ValuesFilename()), &DeployedValuesText, false)
+			if err!=nil {
 				p.perr(F("ERROR GetValuesTextFile %v", err))
 			}
-			if err := GetValuesTextFile(filepath.Join(p.FullName(), p.EnvValuesFilename()), &DeployedEnvValuesText, false); err!=nil {
+			err = GetValuesTextFile(filepath.Join(p.FullName(), p.EnvValuesFilename()), &DeployedEnvValuesText, false)
+			if err!=nil {
 				p.perr(F("ERROR GetValuesTextFile %v", err))
 			}
 		}
-		if err := GetValuesTextFile(filepath.Join(p.FullName(), p.ImagesValuesFilename()), &DeployedImagesValuesText, false); err!=nil {
+		err = GetValuesTextFile(filepath.Join(p.FullName(), p.ImagesValuesFilename()), &DeployedImagesValuesText, false)
+		if err!=nil {
 			p.perr(F("ERROR GetValuesTextFile %v", err))
 		}
 
@@ -1151,7 +907,8 @@ func ServerPackagesUpdate() (err error) {
 				// WRITE REPORTED HASH
 				//
 				
-				if err := PutValuesText(p.ValuesReportedHashFilename(), p.ValuesHash); err!=nil {
+				err = PutValuesText(p.ValuesReportedHashFilename(), p.ValuesHash)
+				if err!=nil {
 					return EF("PutValuesText %w", err)
 				}
 			}
@@ -1247,7 +1004,8 @@ func ServerPackagesUpdate() (err error) {
 			dryrunstrategy = helmaction.DryRunServer
 		}
 		
-		if err := p.WriteValues("new"); err!=nil {
+		err = p.WriteValues("new")
+		if err!=nil {
 			p.perr(F("ERROR WriteValues [new] %v", err))
 			tgmsg += tg.Bold(tg.Esc("INTERNAL ERROR")) + NL + NL
 			if tgmsgid, tgerr = p.tglog(tgmsg, 0, tgmsgid); tgerr!=nil {
@@ -1379,7 +1137,8 @@ func ServerPackagesUpdate() (err error) {
 		// WRITE DEPLOYED HASH
 		//
 		
-		if err := PutValuesText(p.ValuesDeployedHashFilename(), p.ValuesHash); err!=nil {
+		err = PutValuesText(p.ValuesDeployedHashFilename(), p.ValuesHash)
+		if err!=nil {
 			tgmsg += tg.Bold(tg.Esc("INTERNAL ERROR")) + NL + NL
 			if tgmsgid, tgerr = p.tglog(tgmsg, 0, tgmsgid); tgerr!=nil {
 				p.perr(F("ERROR tglog %v", tgerr))
@@ -1391,10 +1150,12 @@ func ServerPackagesUpdate() (err error) {
 		// DELETE PERMIT HASH AND REPORTED HASH
 		//
 		
-		if err := DeleteValues(p.ValuesPermitHashFilename()); err!=nil {
+		err = DeleteValues(p.ValuesPermitHashFilename())
+		if err!=nil {
 			p.perr(F("VERBOSE WARNING DeleteValues %v", err))
 		}
-		if err := DeleteValues(p.ValuesReportedHashFilename()); err!=nil {
+		err = DeleteValues(p.ValuesReportedHashFilename())
+		if err!=nil {
 			p.perr(F("VERBOSE WARNING DeleteValues %v", err))
 		}
 		
@@ -1402,7 +1163,8 @@ func ServerPackagesUpdate() (err error) {
 		// WRITE DEPLOYED VALUES
 		//
 		
-		if err := p.WriteValues(""); err!=nil {
+		err = p.WriteValues("")
+		if err!=nil {
 			p.perr(F("ERROR WriteValues %v", err))
 			tgmsg += tg.Bold(tg.Esc("INTERNAL ERROR")) + NL + NL
 			if tgmsgid, tgerr = p.tglog(tgmsg, 0, tgmsgid); tgerr!=nil {
@@ -2276,4 +2038,250 @@ func (vv VersionSlice) Less(a, b int) bool {
 
 
 
+func init() {
+	var err error
+
+	perr(F("helmbot version [%s]", VERSION))
+
+	HOSTNAME, err = os.Hostname()
+	perr(F("HOSTNAME [%s]", HOSTNAME))
+
+	UpdateHashIdRe, err = regexp.Compile(UpdateHashIdReString)
+	if err!=nil {
+		perr(F("ERROR regexp [%s] compile %v", UpdateHashIdReString, err))
+		exit(1)
+	}
+
+	if os.Getenv("VERBOSE")!="" {
+		VERBOSE = true
+		perr(F("VERBOSE <%t>", VERBOSE))
+	}
+
+	if os.Getenv("DEBUG")!="" {
+		DEBUG = true
+		perr(F("DEBUG <%t>", DEBUG))
+		tg.DEBUG = DEBUG
+		// SET VERBOSE IF DEBUG
+		if !VERBOSE {
+			VERBOSE = true
+			perr(F("VERBOSE <%t>", VERBOSE))
+		}
+	}
+
+	ServerHostname = os.Getenv("ServerHostname")
+	if ServerHostname=="" {
+		perr(F("ERROR empty ServerHostname env var"))
+		exit(1)
+	}
+
+	ConfigDir = os.Getenv("ConfigDir")
+	perr(F("DEBUG ConfigDir [%s]", ConfigDir))
+	if ConfigDir=="" {
+		perr(F("ERROR empty ConfigDir env var"))
+		exit(1)
+	}
+	if !filepath.IsAbs(ConfigDir) {
+		perr(F("ERROR ConfigDir [%s] must be an absolute path", ConfigDir))
+		exit(1)
+	}
+	if !dirExists(ConfigDir) {
+		perr(F("ERROR ConfigDir [%s] does not exist", ConfigDir))
+		exit(1)
+	}
+
+	ConfigFilename = os.Getenv("ConfigFilename")
+	perr(F("DEBUG ConfigFilename [%s]", ConfigFilename))
+	HostConfigFilename = os.Getenv("HostConfigFilename")
+	perr(F("DEBUG HostConfigFilename [%s]", HostConfigFilename))
+
+	if v := os.Getenv("PackagesUpgradeInterval"); v!="" {
+		if d, err := time.ParseDuration(v); err!=nil {
+			perr(F("ERROR parse duration PackagesUpgradeInterval [%s] %v", v, err))
+			exit(1)
+		} else {
+			PackagesUpgradeInterval = d
+		}
+	} else {
+		perr(F("ERROR empty PackagesUpgradeInterval env var"))
+		exit(1)
+	}
+	perr(F("DEBUG PackagesUpgradeInterval <%s>", PackagesUpgradeInterval))
+
+	ValuesS3Url = os.Getenv("ValuesS3Url")
+	if ValuesS3Url=="" {
+		perr(F("WARNING empty ValuesS3Url env var"))
+	} else if u, err := url.Parse(ValuesS3Url); err!=nil {
+		perr(F("ERROR ValuesS3Url [%s] parse %v", ValuesS3Url, err))
+		exit(1)
+	} else {
+		ValuesS3UrlHost = u.Host
+		ValuesS3UrlPath = u.Path
+	}
+	perr(F("DEBUG ValuesS3Url [%s]", ValuesS3Url))
+
+	ValuesS3User = os.Getenv("ValuesS3User")
+	if ValuesS3User=="" && ValuesS3UrlHost!="" {
+		perr(F("WARNING empty ValuesS3User env var"))
+	}
+
+	ValuesS3Pass = os.Getenv("ValuesS3Pass")
+	if ValuesS3Pass=="" && ValuesS3UrlHost!="" {
+		perr(F("WARNING empty ValuesS3Pass env var"))
+	}
+
+	ListenAddr = os.Getenv("ListenAddr")
+	if ListenAddr=="" {
+		ListenAddr = ListenAddrDefault
+	}
+
+	if v := os.Getenv("TgApiUrl"); v!="" {
+		TgApiUrl = v
+		tg.ApiUrl = TgApiUrl
+	}
+	perr(F("TgApiUrl [%s]", TgApiUrl))
+	perr(F("tg.ApiUrl [%s]", tg.ApiUrl))
+
+	TgToken = os.Getenv("TgToken")
+	if TgToken=="" {
+		perr(F("ERROR empty TgToken env var"))
+		exit(1)
+	}
+
+	if TgToken!="" {
+		botuserid := strings.Split(TgToken, ":")[0]
+		userid, err := strconv.Atoi(botuserid)
+		if err!=nil {
+			perr(F("ERROR invalid bot user id [%s]", botuserid))
+			exit(1)
+		}
+		TgBotUserId = int64(userid)
+	}
+	if TgBotUserId==0 {
+		perr(F("ERROR empty or invalid bot user id"))
+		exit(1)
+	}
+
+	TgAdminMention = os.Getenv("TgAdminMention")
+	if TgAdminMention=="" {
+		perr(F("WARNING empty TgAdminMention env var"))
+	}
+
+	TgWebhookHost = os.Getenv("TgWebhookHost")
+	if TgWebhookHost=="" {
+		perr(F("WARNING empty TgWebhookHost env var"))
+	}
+
+	TgWebhookUrl = os.Getenv("TgWebhookUrl")
+	perr(F("DEBUG TgWebhookUrl [%s]", TgWebhookUrl))
+
+	TgWebhookToken = os.Getenv("TgWebhookToken")
+	if TgWebhookToken=="" {
+		perr(F("WARNING empty TgWebhookToken env var"))
+	}
+
+	for _, i := range strings.Fields(os.Getenv("TgChatIds")) {
+		if i=="" { continue }
+		chatid, err := strconv.Atoi(i)
+		if err!=nil || chatid==0 {
+			perr(F("WARNING invalid chat id [%s]", i))
+		}
+		TgChatIds = append(TgChatIds, int64(chatid))
+	}
+	if len(TgChatIds)==0 && TgWebhookUrl!="" {
+		perr(F("ERROR empty or invalid TgChatIds env var"))
+		exit(1)
+	}
+
+	for _, i := range strings.Fields(os.Getenv("TgBossUserIds")) {
+		if i=="" { continue }
+		userid, err := strconv.Atoi(i)
+		if err!=nil || userid==0 {
+			perr(F("WARNING invalid user id [%s]", i))
+		}
+		TgBossUserIds = append(TgBossUserIds, int64(userid))
+	}
+	if len(TgBossUserIds)==0 {
+		perr(F("ERROR empty or invalid TgBossUserIds env var"))
+		exit(1)
+	}
+}
+
+// TODO tglog replacement for logging to a web page
+
+func main() {
+	
+	go func() {
+		healthmux := http.NewServeMux()
+		healthmux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+			health := map[string]interface{}{
+				"ok": true,
+				"PackagesUpgradeInterval": PackagesUpgradeInterval.String(),
+				"ServerPackagesUpdateAgo": time.Since(ServerPackagesUpdateLastRun).Truncate(time.Second).String(),
+			}
+			w.Header().Set("Content-Type", "application/json")
+			err := json.NewEncoder(w).Encode(health); 
+			if err!=nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
+		})
+		for {
+			err := http.ListenAndServe(HealthListenAddrDefault, healthmux)
+			if err!=nil {
+				perr(F("ERROR healthmux %+v", err))
+				const retryinterval = 11 * time.Second
+				time.Sleep(retryinterval)
+			}
+		}
+	}()
+	
+	if TgWebhookUrl=="" {
+		perr(F("TgWebhookUrl is empty so this instance will not register telegram webhook"))
+	}
+	if TgWebhookUrl!="" {
+		perr(F("DEBUG TgWebhookUrl [%s] is not empty so setting webhook with telegram to receive updates", TgWebhookUrl))
+		err := TgSetWebhook(TgWebhookUrl, []string{"message", "channel_post"}, TgWebhookToken)
+		if err!=nil {
+			perr(F("ERROR TgSetWebhook %+v", err))
+			exit(1)
+		}
+		http.HandleFunc("/", Webhook)
+		go func() {
+			for {
+				perr(F("webhook serving requests on [%s]", ListenAddr))
+				err := http.ListenAndServe(ListenAddr, nil)
+				if err!=nil {
+					perr(F("ERROR webhook ListenAndServe %+v", err))
+				}
+				const retryinterval = 11 * time.Second
+				perr(F("webhook retrying ListenAndServe in <%s>", retryinterval))
+				time.Sleep(retryinterval)
+			}
+		}()
+	}
+	
+	ChanSigTerm = make(chan os.Signal, 1)
+	signal.Notify(ChanSigTerm, syscall.SIGTERM, os.Interrupt)
+	defer signal.Stop(ChanSigTerm)
+	
+	go func() {
+		ticker := time.NewTicker(PackagesUpgradeInterval)
+		for {
+			CheckChanSigTerm()
+			ServerPackagesUpdateLastRun = time.Now()
+			err := ServerPackagesUpdate()
+			if err!=nil {
+				perr(F("ERROR packages update %+v", err))
+			}
+			perr(F("DEBUG packages sleeping"))
+			CheckChanSigTerm()
+			<-ticker.C
+			perr(F("DEBUG ---"))
+		}
+	}()
+	
+	perr(F("start done"))
+	
+	select {}
+	
+}
 
