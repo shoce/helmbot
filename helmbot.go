@@ -1040,6 +1040,7 @@ func ServerPackagesUpdate() (err error) {
 			}
 			helmupgrade.Namespace = p.Namespace
 			helmupgrade.ServerSideApply = "true"
+			helmupgrade.ForceConflicts = true
 			releaser, err := helmupgrade.Run(
 				p.Name,
 				chartfull,
@@ -1061,6 +1062,7 @@ func ServerPackagesUpdate() (err error) {
 			helminstall.Namespace = p.Namespace
 			helminstall.ReleaseName = p.Name
 			helminstall.ServerSideApply = true
+			helminstall.ForceConflicts = true
 			releaser, err := helminstall.Run(
 				chartfull,
 				values,
@@ -1069,11 +1071,13 @@ func ServerPackagesUpdate() (err error) {
 		}
 		
 		var releaser helmrelease.Releaser
+		var err2 error
 		if isinstalled {
 			releaser, err = doupgrade()
 		} else {
 			releaser, err = doinstall()
 			if err!=nil {
+				err2 = err
 				p.perr(F("ERROR helm Run %v", err))
 				p.perr(F("ERROR helm Run trying upgrade"))
 				releaser, err = doupgrade()
@@ -1083,6 +1087,7 @@ func ServerPackagesUpdate() (err error) {
 		if err!=nil {
 			p.perr(F("ERROR helm Run %v", err))
 			errtext := F("%v", err)
+			if err2!=nil { errtext = F("%v", err2) + NL + errtext }
 			if len(errtext) > 2000 {
 				errtext = errtext[:1000] + NL + NL + "---cut---" + NL + NL + errtext[len(errtext)-1000:]
 			}
