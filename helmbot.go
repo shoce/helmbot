@@ -387,7 +387,7 @@ func ServerPackagesUpdate() (err error) {
 			AtonString(pa.Name), 
 			AtonString(pa.EnvName), 
 			AtonString(pa.Namespace),
-		) + "}" +SP
+		) + "}"
 	}
 	perr(F("DEBUG Packages (%s)", pkgss))
 	
