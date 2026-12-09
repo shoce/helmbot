@@ -1035,6 +1035,7 @@ func ServerPackagesUpdate() (err error) {
 				helmupgrade.WaitStrategy = helmkube.HookOnlyStrategy
 			}
 			helmupgrade.Namespace = p.Namespace
+			helmupgrade.ServerSideApply = "true"
 			releaser, err := helmupgrade.Run(
 				p.Name,
 				chartfull,
@@ -1055,6 +1056,7 @@ func ServerPackagesUpdate() (err error) {
 			helminstall.CreateNamespace = true
 			helminstall.Namespace = p.Namespace
 			helminstall.ReleaseName = p.Name
+			helminstall.ServerSideApply = true
 			releaser, err := helminstall.Run(
 				chartfull,
 				values,
