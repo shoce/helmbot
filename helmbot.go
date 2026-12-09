@@ -372,7 +372,24 @@ func ServerPackagesUpdate() (err error) {
 		Config.Servers = append(Config.Servers, s)
 	}
 	
-	//log("DEBUG packages Config %+v", Config)
+	//perr(F("DEBUG packages Config %+v", Config))
+	
+	Packages, err = ProcessServersPackages(Config.Servers)
+	if err!=nil {
+		perr(F("packages ERROR ProcessServersPackages %v", err))
+		return err
+	}
+
+	var pkgss string
+	for _, pa := range Packages {
+		pkgss += "{" + F(
+			"Name[%s]EnvName[%s]Namespace[%s]", 
+			AtonString(pa.Name), 
+			AtonString(pa.EnvName), 
+			AtonString(pa.Namespace),
+		) + "}"
+	}
+	perr(F("DEBUG Packages (%s)", pkgss))
 	
 	// INSTALLED RELEASES
 	
@@ -402,12 +419,6 @@ func ServerPackagesUpdate() (err error) {
 			"DEBUG release Name[%s] Namespace[%s] Status[%s] Revision[%d] Version[%s]",
 			ira.Name(), ira.Namespace(), ira.Status(), ira.Version(), irachartversion,
 		))
-	}
-	
-	Packages, err = ProcessServersPackages(Config.Servers)
-	if err!=nil {
-		perr(F("packages ERROR ProcessServersPackages %v", err))
-		return err
 	}
 	
 	for _, p := range Packages {
