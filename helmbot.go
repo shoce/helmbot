@@ -10,7 +10,7 @@ ChartVersionPrefix
 drlatestyaml hrclient
 registry.NewClient installstatus
 ImagesValues diff term signal Wait
-ChartAuth
+ChartAuth GetValues
 */
 /*
 GoGet
@@ -259,7 +259,8 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 	perr(F("DEBUG webhook update hash id submatch %+v", UpdateHashIdSubmatch))
 
 	var ValuesDeployedHash string
-	if err := GetValuesText(p.ValuesDeployedHashFilename(), &ValuesDeployedHash, true); err!=nil {
+	err = GetValuesText(p.ValuesDeployedHashFilename(), &ValuesDeployedHash, true)
+	if err!=nil {
 		perr(F("ERROR webhook [%s] could not be read %v", p.ValuesDeployedHashFilename(), err))
 		if _, tgerr = tglog(
 			tg.Bold(tg.Esc("INTERNAL ERROR"))+NL+
@@ -284,7 +285,8 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var ValuesReportedHash string
-	if err := GetValuesText(p.ValuesReportedHashFilename(), &ValuesReportedHash, true); err!=nil {
+	err = GetValuesText(p.ValuesReportedHashFilename(), &ValuesReportedHash, true)
+	if err!=nil {
 		perr(F("ERROR webhook [%s] could not be read %v", p.ValuesReportedHashFilename(), err))
 		if _, tgerr = tglog(
 			tg.Bold(tg.Esc("INTERNAL ERROR"))+NL+
@@ -313,7 +315,8 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 
 	perr(F("DEBUG webhook creating [%s] file", p.ValuesPermitHashFilename()))
 
-	if err := PutValuesText(p.ValuesPermitHashFilename(), UpdateValuesHash); err!=nil {
+	err = PutValuesText(p.ValuesPermitHashFilename(), UpdateValuesHash)
+	if err!=nil {
 		perr(F("ERROR webhook [%s] could not be written %v", p.ValuesPermitHashFilename(), err))
 		if _, tgerr = tglog(
 			tg.Bold(tg.Esc("INTERNAL ERROR"))+NL+
@@ -327,14 +330,15 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 
 	perr(F("DEBUG webhook created [%s] file", p.ValuesPermitHashFilename()))
 
-	if _, tgerr = tglog(
+	_, tgerr = tglog(
 		tg.Bold(tg.Esc("FORCE UPDATE NOW IS ACCEPTED"))+
 			NL+NL+
 			tg.Esc("THIS UPDATE WILL START IN FEW MINUTES")+
 			NL+NL+
 			tg.Code(UpdateHashId),
 		rupdate.Message.Chat.Id, rupdate.Message.MessageId, 0,
-	); tgerr!=nil {
+	)
+	if tgerr!=nil {
 		perr(F("ERROR webhook tglog %v", tgerr))
 	}
 
@@ -352,18 +356,18 @@ func ServerPackagesUpdate() (err error) {
 	
 	if ConfigFilename!="" {
 		err = GetValues(ConfigFilename, nil, &Config)
-		perr(F("GetValues [%s] err {%v}", ConfigFilename, err))
+		perr(F("DEBUG GetValues [%s] err {%v}", ConfigFilename, err))
 		if err!=nil { return err }
 	}
 	
 	if HostConfigFilename!="" {
 		err = GetValues(HostConfigFilename, nil, &Config)
-		perr(F("GetValues [%s] err {%v}", HostConfigFilename, err))
+		perr(F("DEBUG GetValues [%s] err {%v}", HostConfigFilename, err))
 		if err!=nil { return err }
 	}
 	
 	err = GetValuesFile(ConfigLocalFilename, nil, &ConfigLocal)
-	perr(F("GetValues [%s] err {%v}", ConfigLocalFilename, err))
+	perr(F("DEBUG GetValues [%s] err {%v}", ConfigLocalFilename, err))
 	
 	for _, d := range ConfigLocal.DrLatestYaml {
 		Config.DrLatestYaml = append(Config.DrLatestYaml, d)
@@ -387,7 +391,7 @@ func ServerPackagesUpdate() (err error) {
 			AtonString(pa.Name), 
 			AtonString(pa.EnvName), 
 			AtonString(pa.Namespace),
-		) + "}"
+		) + "}" + SP
 	}
 	perr(F("DEBUG Packages (%s)", pkgss))
 	
