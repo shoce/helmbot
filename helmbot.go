@@ -10,7 +10,8 @@ ChartVersionPrefix
 drlatestyaml hrclient
 registry.NewClient installstatus
 ImagesValues diff term signal Wait
-ChartAuth GetValues
+ChartAuth GetValues func perr( VERBOSE
+chartauthuser
 */
 /*
 GoGet
@@ -596,14 +597,14 @@ func ServerPackagesUpdate() (err error) {
 			if chartauthuser=="" && chartauthpass=="" {
 				for _, ca := range Config.ChartAuth {
 					if ca.AddressPrefix!="" && strings.HasPrefix(p.ChartAddress, ca.AddressPrefix) {
-						p.perr(F("ChartAddress [%s] matches prefix [%s]", p.ChartAddress, ca.AddressPrefix))
+						p.perr(F("DEBUG ChartAddress [%s] matches prefix [%s]", p.ChartAddress, ca.AddressPrefix))
 						chartauthuser = ca.User
 						chartauthpass = ca.Pass
 						break
 					}
 				}
 			}
-			p.perr(F("chartauthuser[%s] chartauthpass[%s]", chartauthuser, chartauthpass))
+			p.perr(F("DEBUG chartauthuser[%s] chartauthpass[%s]", chartauthuser, chartauthpass))
 			if chartauthuser!="" {
 				if charturl, err := url.Parse(p.ChartAddress); err!=nil {
 					p.perr(F("ERROR url.Parse %+v", err))
@@ -1103,7 +1104,7 @@ func ServerPackagesUpdate() (err error) {
 		
 		// TODO delay helmbot self-update for saving deployed values and hash
 		
-		p.perr(
+		p.perr(F(
 			"VERBOSE installed "+
 				"status [%s] "+
 				"release [%s] "+
@@ -1119,15 +1120,14 @@ func ServerPackagesUpdate() (err error) {
 			AtonString(chartfull.Metadata.Version),
 			AtonString(chartfull.Metadata.AppVersion),
 			AtonString(p.HashId()),
-		)
+		))
 		releasernotes := strings.TrimSpace(releaseraccessor.Notes())
 		if releasernotes!="" {
 			p.perr(
 				"installed "+
-					"notes [-"+NL+
-					"%s"+NL+
-					"-]",
-				releasernotes,
+				"notes [-"+NL+
+				releasernotes+NL+
+				"-]",
 			)
 		}
 		
@@ -1998,10 +1998,10 @@ func perr(msg string) {
 	fmt.Fprint(os.Stderr, "<"+fmttime(tnow)+">"+SP+msg+NL)
 }
 
-func (p *PackageConfig) perr(msg string, args ...interface{}) {
+func (p *PackageConfig) perr(msg string) {
 	if strings.HasPrefix(msg, "DEBUG ") && !DEBUG { return }
 	if strings.HasPrefix(msg, "VERBOSE ") && !VERBOSE { return }
-	perr(F(SPAC+p.Name+SP+msg, args...))
+	perr(SPAC+p.Name+SP+msg)
 }
 
 func (p *PackageConfig) tglog(tgmsg string, tgreplyid, tgeditid int64) (msgid int64, err error) {
