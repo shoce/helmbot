@@ -583,7 +583,7 @@ func ServerPackagesUpdate() (err error) {
 	
 	for _, p := range Packages {
 		
-		err = GetValuesTextFile(p.PausedFilename(), nil, false)
+		err = GetValuesText(p.PausedFilename(), nil, false)
 		if err==nil {
 			// paused package update - skip with no error
 			p.perr(F("DEBUG update paused"))
@@ -932,7 +932,7 @@ func ServerPackagesUpdate() (err error) {
 		var ValuesDeployedHash string
 		err = GetValuesText(p.ValuesDeployedHashFilename(), &ValuesDeployedHash, true)
 		if err!=nil {
-			p.perr(F("ERROR GetValuesText %s", err))
+			p.perr(F("ERROR GetValuesText %v", err))
 			continue
 		}
 
@@ -1085,7 +1085,7 @@ func ServerPackagesUpdate() (err error) {
 			tgmsg += tg.Code(p.ImagesValuesFilename()) + " diff:" + NL + tg.Pre(imagesvaluesdiff) + NL + NL
 		}
 		
-		if !deploynow {
+		if ! deploynow {
 			
 			if p.ValuesHash != ValuesReportedHash {
 				p.perr("VERBOSE reporting pending update")
@@ -2058,18 +2058,18 @@ func init() {
 
 	if os.Getenv("VERBOSE")!="" {
 		VERBOSE = true
-		perr(F("VERBOSE <%t>", VERBOSE))
+		perr(F("INFO VERBOSE <%t>", VERBOSE))
 	}
 
 	if os.Getenv("DEBUG")!="" {
 		DEBUG = true
-		perr(F("DEBUG <%t>", DEBUG))
+		perr(F("INFO DEBUG <%t>", DEBUG))
 		tg.DEBUG = DEBUG
 		YssClient.DEBUG = DEBUG
 		// SET VERBOSE IF DEBUG
 		if !VERBOSE {
 			VERBOSE = true
-			perr(F("VERBOSE <%t>", VERBOSE))
+			perr(F("INFO VERBOSE <%t>", VERBOSE))
 		}
 	}
 
@@ -2261,7 +2261,7 @@ func main() {
 	}()
 	
 	if TgWebhookUrl=="" {
-		perr(F("TgWebhookUrl is empty so this instance will not register telegram webhook"))
+		perr(F("INFO TgWebhookUrl is empty so this instance will not register telegram webhook"))
 	}
 	if TgWebhookUrl!="" {
 		perr(F("DEBUG TgWebhookUrl [%s] is not empty so setting webhook with telegram to receive updates", TgWebhookUrl))
@@ -2273,13 +2273,13 @@ func main() {
 		http.HandleFunc("/", Webhook)
 		go func() {
 			for {
-				perr(F("webhook serving requests on [%s]", ListenAddr))
+				perr(F("INFO webhook serving requests on [%s]", ListenAddr))
 				err := http.ListenAndServe(ListenAddr, nil)
 				if err!=nil {
 					perr(F("ERROR webhook ListenAndServe %+v", err))
 				}
 				const retryinterval = 11 * time.Second
-				perr(F("webhook retrying ListenAndServe in <%s>", retryinterval))
+				perr(F("INFO webhook retrying ListenAndServe in <%s>", retryinterval))
 				SleepCheckChanSigTerm(retryinterval)
 			}
 		}()
@@ -2301,7 +2301,7 @@ func main() {
 		}
 	}()
 	
-	perr(F("start done"))
+	perr(F("INFO start done"))
 	
 	select {}
 	
