@@ -2045,10 +2045,10 @@ func tglog(msg string, chatid, replyid, editid int64) (msgid int64, err error) {
 func init() {
 	var err error
 
-	perr(F("helmbot version [%s]", VERSION))
+	perr(F("INFO helmbot version [%s]", VERSION))
 
 	HOSTNAME, err = os.Hostname()
-	perr(F("HOSTNAME [%s]", HOSTNAME))
+	perr(F("INFO HOSTNAME [%s]", HOSTNAME))
 
 	UpdateHashIdRe, err = regexp.Compile(UpdateHashIdReString)
 	if err!=nil {
@@ -2080,7 +2080,7 @@ func init() {
 	}
 
 	ConfigDir = os.Getenv("ConfigDir")
-	perr(F("DEBUG ConfigDir [%s]", ConfigDir))
+	perr(F("INFO ConfigDir [%s]", ConfigDir))
 	if ConfigDir=="" {
 		perr(F("ERROR empty ConfigDir env var"))
 		exit(1)
@@ -2095,9 +2095,9 @@ func init() {
 	}
 
 	ConfigFilename = os.Getenv("ConfigFilename")
-	perr(F("DEBUG ConfigFilename [%s]", ConfigFilename))
+	perr(F("INFO ConfigFilename [%s]", ConfigFilename))
 	HostConfigFilename = os.Getenv("HostConfigFilename")
-	perr(F("DEBUG HostConfigFilename [%s]", HostConfigFilename))
+	perr(F("INFO HostConfigFilename [%s]", HostConfigFilename))
 
 	if v := os.Getenv("PackagesUpgradeInterval"); v!="" {
 		if d, err := time.ParseDuration(v); err!=nil {
@@ -2110,7 +2110,7 @@ func init() {
 		perr(F("ERROR empty PackagesUpgradeInterval env var"))
 		exit(1)
 	}
-	perr(F("DEBUG PackagesUpgradeInterval <%s>", PackagesUpgradeInterval))
+	perr(F("INFO PackagesUpgradeInterval <%s>", PackagesUpgradeInterval))
 
 	if v := os.Getenv("ValuesYssUrl"); v=="" {
 		perr(F("WARNING empty ValuesYssUrl env var"))
@@ -2120,10 +2120,11 @@ func init() {
 	} else {
 		YssClient.Url = v
 	}
-	perr(F("DEBUG YssClient.Url [%s]", YssClient.Url))
+	perr(F("INFO YssClient.Url [%s]", YssClient.Url))
 	if v := os.Getenv("ValuesYssPass"); v!="" {
 		YssClient.Pass = v
 	}
+	perr(F("INFO YssClient.Pass [%s]", YssClient.Pass))
 	if YssClient.Pass=="" && YssClient.Url!="" {
 		perr(F("WARNING empty ValuesYssPass env var"))
 	}
@@ -2138,7 +2139,7 @@ func init() {
 		ValuesS3UrlHost = u.Host
 		ValuesS3UrlPath = u.Path
 	}
-	perr(F("DEBUG ValuesS3Url [%s]", ValuesS3Url))
+	perr(F("INFO ValuesS3Url [%s]", ValuesS3Url))
 
 	ValuesS3User = os.Getenv("ValuesS3User")
 	if ValuesS3User=="" && ValuesS3UrlHost!="" {
@@ -2159,8 +2160,8 @@ func init() {
 		TgApiUrl = v
 		tg.ApiUrl = TgApiUrl
 	}
-	perr(F("TgApiUrl [%s]", TgApiUrl))
-	perr(F("tg.ApiUrl [%s]", tg.ApiUrl))
+	perr(F("INFO TgApiUrl [%s]", TgApiUrl))
+	perr(F("INFO tg.ApiUrl [%s]", tg.ApiUrl))
 
 	TgToken = os.Getenv("TgToken")
 	if TgToken=="" {
@@ -2193,7 +2194,7 @@ func init() {
 	}
 
 	TgWebhookUrl = os.Getenv("TgWebhookUrl")
-	perr(F("DEBUG TgWebhookUrl [%s]", TgWebhookUrl))
+	perr(F("INFO TgWebhookUrl [%s]", TgWebhookUrl))
 
 	TgWebhookToken = os.Getenv("TgWebhookToken")
 	if TgWebhookToken=="" {
