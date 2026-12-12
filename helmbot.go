@@ -609,10 +609,13 @@ func ServerPackagesUpdate() (err error) {
 			hh, err := YssClient.Head(p.UpdateTimestampFilename())
 			if err!=nil {
 				p.perr(F("ERROR YssClient.Head [%s] %v", p.UpdateTimestampFilename(), err))
-			}
-			p.UpdateTimestamp, err = time.Parse(time.RFC1123, hh.Get("Date"))
-			if err!=nil {
-				p.perr(F("ERROR YssClient.Head [%s] time.Parse [%s] %v", p.UpdateTimestampFilename(), hh.Get("Date"), err))
+				p.UpdateTimestamp = time.Time{}
+			} else {
+				p.UpdateTimestamp, err = time.Parse(time.RFC1123, hh.Get("Date"))
+				if err!=nil {
+					p.perr(F("ERROR YssClient.Head [%s] time.Parse [%s] %v", p.UpdateTimestampFilename(), hh.Get("Date"), err))
+					p.UpdateTimestamp = time.Time{}
+				}
 			}
 		}
 		
