@@ -11,7 +11,8 @@ drlatestyaml hrclient
 registry.NewClient installstatus
 ImagesValues diff term signal Wait
 ChartAuth GetValues func perr( VERBOSE
-chartauthuser
+chartauthuser DEBUG GetValues 
+Sleep time.Sleep
 */
 /*
 GoGet
@@ -140,6 +141,17 @@ var (
 	exit = os.Exit
 	args = os.Args[1:]
 )
+
+func SleepCheckChanSigTerm(dur time.Duration) {
+	var d time.Duration
+	for {
+		if dur < time.Second { d = dur } else { d = time.Second }
+		time.Sleep(d)
+		dur -= d
+		CheckChanSigTerm()
+		if dur==0 { return }
+	}
+}
 
 func CheckChanSigTerm() {
 	//perr("DEBUG checking term signal channel")
@@ -767,7 +779,7 @@ func ServerPackagesUpdate() (err error) {
 		if p.ValuesHash == ValuesDeployedHash {
 			
 			p.perr(F("DEBUG ValuesHash==ValuesDeployedHash"))
-			time.Sleep(PackagesSleepDuration)
+			SleepCheckChanSigTerm(PackagesSleepDuration)
 			continue
 			
 		}
@@ -929,7 +941,7 @@ func ServerPackagesUpdate() (err error) {
 				}
 			}
 			
-			time.Sleep(PackagesSleepDuration)
+			SleepCheckChanSigTerm(PackagesSleepDuration)
 			continue
 			
 		}
@@ -1205,8 +1217,7 @@ func ServerPackagesUpdate() (err error) {
 		//
 		
 		CheckChanSigTerm()
-		
-		time.Sleep(PackagesSleepDuration)
+		SleepCheckChanSigTerm(PackagesSleepDuration)
 		continue
 		
 	}
@@ -2232,6 +2243,10 @@ func init() {
 
 func main() {
 	
+	ChanSigTerm = make(chan os.Signal, 1)
+	signal.Notify(ChanSigTerm, syscall.SIGTERM, os.Interrupt)
+	defer signal.Stop(ChanSigTerm)
+	
 	go func() {
 		healthmux := http.NewServeMux()
 		healthmux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -2276,14 +2291,10 @@ func main() {
 				}
 				const retryinterval = 11 * time.Second
 				perr(F("webhook retrying ListenAndServe in <%s>", retryinterval))
-				time.Sleep(retryinterval)
+				SleepCheckChanSigTerm(retryinterval)
 			}
 		}()
 	}
-	
-	ChanSigTerm = make(chan os.Signal, 1)
-	signal.Notify(ChanSigTerm, syscall.SIGTERM, os.Interrupt)
-	defer signal.Stop(ChanSigTerm)
 	
 	go func() {
 		ticker := time.NewTicker(PackagesUpgradeInterval)
