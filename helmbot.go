@@ -142,15 +142,170 @@ var (
 	args = os.Args[1:]
 )
 
-func SleepCheckChanSigTerm(dur time.Duration) {
-	var d time.Duration
-	for {
-		if dur < time.Second { d = dur } else { d = time.Second }
-		time.Sleep(d)
-		dur -= d
-		CheckChanSigTerm()
-		if dur==0 { return }
+type ServerConfig struct {
+	ServerHostname string `yaml:"ServerHostname"`
+	EnvName string `yaml:"EnvName"`
+	Namespace string `yaml:"Namespace,omitempty"`
+	AlwaysForceNow *bool `yaml:"AlwaysForceNow,omitempty"`
+	UpdateInterval *string `yaml:"UpdateInterval,omitempty"`
+	UpdateDelay    *string `yaml:"UpdateDelay,omitempty"`
+	UpdateIntervalDuration time.Duration
+	UpdateDelayDuration    time.Duration
+	TgChatId *int64  `yaml:"TgChatId,omitempty"`
+	TgMentions *string `yaml:"TgMentions,omitempty"`
+	Packages []PackageConfig `yaml:"Packages"`
+	
+	Timezone *string `yaml:"Timezone,omitempty"`
+	AllowedHours *string `yaml:"AllowedHours,omitempty"`
+	TimezoneLocation *time.Location
+	AllowedHoursList []string
+	GlobalValuesEnable *bool `yaml:"GlobalValuesEnable"`
+	DryRun *bool `yaml:"DryRun,omitempty"`
+}
+
+type ChartAuthItem struct {
+	AddressPrefix string `yaml:"AddressPrefix"`
+	User string `yaml:"User"`
+	Pass string `yaml:"Pass"`
+}
+
+type DrLatestYamlItem struct {
+	KeyPrefix        string `yaml:"KeyPrefix"`
+	KeyPrefixReplace string `yaml:"KeyPrefixReplace"`
+	RegistryUsername string `yaml:"RegistryUsername"`
+	RegistryPassword string `yaml:"RegistryPassword"`
+}
+
+type HelmbotConfig struct {
+	ChartAuth []ChartAuthItem `yaml:"ChartAuth"`
+	DrLatestYaml []DrLatestYamlItem `yaml:"DrLatestYaml"`
+	Servers []ServerConfig `yaml:"Servers"`
+}
+
+type PackageConfig struct {
+	ServerHostname *string `yaml:"ServerHostname,omitempty"`
+	Name string `yaml:"Name"`
+	ChartName string `yaml:"ChartName"`
+	EnvName string `yaml:"EnvName"`
+	Namespace string `yaml:"Namespace,omitempty"`
+	DryRun *bool `yaml:"DryRun,omitempty"`
+	
+	ChartVersion string `yaml:"ChartVersion"`
+	ChartVersionPrefix string `yaml:"ChartVersionPrefix"`
+	ChartVersionKey string `yaml:"ChartVersionKey"`
+	ChartLocalFilename string `yaml:"ChartLocalFilename"`
+	ChartAddress string `yaml:"ChartAddress"`
+	ChartAuth struct {
+		User string `yaml:"User"`
+		Pass string `yaml:"Pass"`
+	} `yaml:"ChartAuth"`
+	ChartRepo struct {
+		Address string `yaml:"Address"`
+		User string `yaml:"User"`
+		Pass string `yaml:"Pass"`
+	} `yaml:"ChartRepo"`
+	
+	TgChatId *int64  `yaml:"TgChatId,omitempty"`
+	TgMentions *string `yaml:"TgMentions,omitempty"`
+	
+	AlwaysForceNow *bool `yaml:"AlwaysForceNow,omitempty"`
+	ForceNow bool  `yaml:"ForceNow"`
+	NoWaitResources bool `yaml:"NoWaitResources"`
+	UpdateInterval *string `yaml:"UpdateInterval,omitempty"`
+	UpdateDelay *string `yaml:"UpdateDelay,omitempty"`
+	Timezone *string `yaml:"Timezone,omitempty"`
+	TimezoneLocation *time.Location
+	AllowedHoursList []string
+	AllowedHours *string `yaml:"AllowedHours,omitempty"`
+	UpdateIntervalDuration time.Duration
+	UpdateDelayDuration time.Duration
+	UpdateTimestamp time.Time
+	
+	GlobalValuesEnable *bool `yaml:"GlobalValuesEnable"`
+	
+	GlobalValuesText string
+	ValuesText string
+	EnvValuesText string
+	LocalValuesText string
+	ImagesValuesText string
+	
+	GlobalValues map[string]interface{}
+	Values map[string]interface{}
+	EnvValues map[string]interface{}
+	ImagesValuesList []map[string]interface{}
+	ImagesValues map[string]interface{}
+	LocalValues map[string]interface{} `yaml:"LocalValues,omitempty"`
+	
+	ValuesHash string
+}
+
+func (p *PackageConfig) FullName() string {
+	return F("%s.%s", p.ChartName, p.EnvName)
+}
+
+func (p *PackageConfig) GlobalValuesFilename() string {
+	return "global.values.yaml"
+}
+func (p *PackageConfig) ValuesFilename() string {
+	return F("%s.values.yaml", p.ChartName)
+}
+func (p *PackageConfig) EnvValuesFilename() string {
+	return F("%s.values.yaml", p.FullName())
+}
+func (p *PackageConfig) ImagesValuesFilename() string {
+	return F("%s.images.values.yaml", p.FullName())
+}
+
+func (p *PackageConfig) ValuesReportedHashFilename() string {
+	return F("%s.values.reported.hash.text", p.FullName())
+}
+func (p *PackageConfig) ValuesDeployedHashFilename() string {
+	return F("%s.values.deployed.hash.text", p.FullName())
+}
+func (p *PackageConfig) ValuesPermitHashFilename() string {
+	return F("%s.values.permit.hash.text", p.FullName())
+}
+
+func (p *PackageConfig) PausedFilename() string {
+	return F("%s.paused", p.FullName())
+}
+func (p *PackageConfig) UpdateTimestampFilename() string {
+	return F("%s.update.timestamp", p.FullName())
+}
+
+func (p *PackageConfig) HashId() string {
+	return F("#%s#%s#%s", p.ChartName, p.EnvName, p.ValuesHash)
+}
+
+func (p *PackageConfig) WriteValues(subdir string) error {
+	pkgdir := filepath.Join(ConfigDir, p.FullName(), subdir)
+	if err := os.RemoveAll(pkgdir); err!=nil {
+		return EF("RemoveAll %w", err)
 	}
+	if err := os.MkdirAll(pkgdir, 0700); err!=nil {
+		return EF("MkdirAll %w", err)
+	}
+	if p.LocalValues==nil {
+		if *p.GlobalValuesEnable {
+			if err := PutValuesTextFile(filepath.Join(p.FullName(), subdir, p.GlobalValuesFilename()), p.GlobalValuesText); err!=nil {
+				return EF("PutValuesTextFile %w", err)
+			}
+		}
+		if err := PutValuesTextFile(filepath.Join(p.FullName(), subdir, p.ValuesFilename()), p.ValuesText); err!=nil {
+			return EF("PutValuesTextFile %w", err)
+		}
+		if err := PutValuesTextFile(filepath.Join(p.FullName(), subdir, p.EnvValuesFilename()), p.EnvValuesText); err!=nil {
+			return EF("PutValuesTextFile %w", err)
+		}
+	} else {
+		if err := PutValuesTextFile(filepath.Join(p.FullName(), subdir, "local.values.yaml"), p.LocalValuesText); err!=nil {
+			return EF("PutValuesTextFile %w", err)
+		}
+	}
+	if err := PutValuesTextFile(filepath.Join(p.FullName(), subdir, p.ImagesValuesFilename()), p.ImagesValuesText); err!=nil {
+		return EF("PutValuesTextFile %w", err)
+	}
+	return nil
 }
 
 func CheckChanSigTerm() {
@@ -164,16 +319,25 @@ func CheckChanSigTerm() {
 	}
 }
 
+func SleepCheckChanSigTerm(dur time.Duration) {
+	var d time.Duration
+	for {
+		if dur < time.Second { d = dur } else { d = time.Second }
+		time.Sleep(d)
+		dur -= d
+		CheckChanSigTerm()
+		if dur==0 { return }
+	}
+}
+
 func Webhook(w http.ResponseWriter, r *http.Request) {
 	var err error
 	var tgerr error
-
 	if TgWebhookToken!="" && r.Header.Get("X-Telegram-Bot-Api-Secret-Token") != TgWebhookToken {
 		perr(F("WARNING webhook request with invalid X-Telegram-Bot-Api-Secret-Token header"))
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-
 	var rbody []byte
 	rbody, err = io.ReadAll(r.Body)
 	if err!=nil {
@@ -181,7 +345,6 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-
 	perr(F(
 		"DEBUG webhook request method [%s] url [%s] contenttype [%s] data [%s]", 
 		AtonString(r.Method), 
@@ -198,54 +361,44 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.SortFunc(reqheaders, strings.Compare)
 	perr(F("DEBUG webhook request headers { %s }", strings.Join(reqheaders, SP)))
-
 	w.WriteHeader(http.StatusOK)
-
 	var rupdate tg.Update
 	err = json.NewDecoder(bytes.NewBuffer(rbody)).Decode(&rupdate)
 	if err!=nil {
 		perr(F("ERROR webhook json.Decoder.Decode %v", err))
 		return
 	}
-
 	if rupdate.ChannelPost.MessageId != 0 {
 		rupdate.Message = rupdate.ChannelPost
 	}
-
 	perr(F("DEBUG webhook TgUpdate %+v", rupdate))
-
 	if !slices.Contains(TgChatIds, rupdate.Message.Chat.Id) {
 		perr(F("DEBUG webhook reply to message chat id not valid"))
 		return
 	}
 	perr(F("DEBUG webhook reply to message chat id valid"))
-
 	if rupdate.Message.ReplyToMessage==nil || (rupdate.Message.ReplyToMessage.From.Id != TgBotUserId && !slices.Contains(TgChatIds, rupdate.Message.ReplyToMessage.SenderChat.Id)) {
 		perr(F("DEBUG webhook reply to message user id not valid"))
 		return
 	}
 	perr(F("DEBUG webhook reply to message user id valid"))
-
 	UpdateHashIdSubmatch := UpdateHashIdRe.FindStringSubmatch(rupdate.Message.ReplyToMessage.Text)
 	if len(UpdateHashIdSubmatch) == 0 {
 		perr(F("DEBUG webhook reply to message text not valid"))
 		return
 	}
 	perr(F("DEBUG webhook reply to message text valid"))
-
 	if !slices.Contains(TgChatIds, rupdate.Message.Chat.Id) {
 		perr(F("DEBUG webhook message chat id not valid"))
 		return
 	}
 	perr(F("DEBUG webhook message chat id valid"))
-
 	msgtext := strings.TrimSpace(rupdate.Message.Text)
 	if msgtext != "NOW" {
 		perr(F("DEBUG webhook message text not valid"))
 		return
 	}
 	perr(F("DEBUG webhook message text valid"))
-
 	UpdateHashId := UpdateHashIdSubmatch[0]
 	UpdateChartName := UpdateHashIdSubmatch[1]
 	UpdateEnvName := UpdateHashIdSubmatch[2]
@@ -254,9 +407,7 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 	perr(F("VERBOSE webhook update helm name [%s]", UpdateChartName))
 	perr(F("VERBOSE webhook update env name [%s]", UpdateEnvName))
 	perr(F("VERBOSE webhook update values hash [%s]", UpdateValuesHash))
-
 	p := PackageConfig{ChartName: UpdateChartName, EnvName: UpdateEnvName}
-
 	if !slices.Contains(TgBossUserIds, rupdate.Message.From.Id) && !slices.Contains(TgChatIds, rupdate.Message.ReplyToMessage.SenderChat.Id) {
 		perr(F("DEBUG webhook message user id not valid"))
 		if _, tgerr = tglog(
@@ -268,9 +419,7 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	perr(F("DEBUG webhook message user id valid"))
-
 	perr(F("DEBUG webhook update hash id submatch %+v", UpdateHashIdSubmatch))
-
 	var ValuesDeployedHash string
 	err = GetValuesText(p.ValuesDeployedHashFilename(), &ValuesDeployedHash, true)
 	if err!=nil {
@@ -284,7 +433,6 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-
 	perr(F("DEBUG webhook deployed values hash %s", ValuesDeployedHash))
 	if UpdateValuesHash == ValuesDeployedHash {
 		perr(F("DEBUG webhook latest and deployed values hashes match"))
@@ -296,7 +444,6 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-
 	var ValuesReportedHash string
 	err = GetValuesText(p.ValuesReportedHashFilename(), &ValuesReportedHash, true)
 	if err!=nil {
@@ -310,7 +457,6 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-
 	perr(F("DEBUG webhook reported values hash [%s]", ValuesReportedHash))
 	if UpdateValuesHash != ValuesReportedHash {
 		perr(F("DEBUG webhook latest and reported values hashes mismatch"))
@@ -323,11 +469,8 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	perr(F("DEBUG webhook latest and reported values hashes match"))
-
 	perr(F("DEBUG webhook all checks passed"))
-
 	perr(F("DEBUG webhook creating [%s] file", p.ValuesPermitHashFilename()))
-
 	err = PutValuesText(p.ValuesPermitHashFilename(), UpdateValuesHash)
 	if err!=nil {
 		perr(F("ERROR webhook [%s] could not be written %v", p.ValuesPermitHashFilename(), err))
@@ -340,9 +483,7 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-
 	perr(F("DEBUG webhook created [%s] file", p.ValuesPermitHashFilename()))
-
 	_, tgerr = tglog(
 		tg.Bold(tg.Esc("FORCE UPDATE NOW IS ACCEPTED"))+
 			NL+NL+
@@ -354,7 +495,6 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 	if tgerr!=nil {
 		perr(F("ERROR webhook tglog %v", tgerr))
 	}
-
 	perr(F("DEBUG webhook finished [%s]", UpdateHashId))
 }
 
@@ -1444,165 +1584,6 @@ func DeleteValuesFile(fname string) (err error) {
 	return nil
 }
 
-type PackageConfig struct {
-	ServerHostname *string `yaml:"ServerHostname,omitempty"`
-	Name string `yaml:"Name"`
-	ChartName string `yaml:"ChartName"`
-	EnvName string `yaml:"EnvName"`
-	Namespace string `yaml:"Namespace,omitempty"`
-	DryRun *bool `yaml:"DryRun,omitempty"`
-	
-	ChartVersion string `yaml:"ChartVersion"`
-	ChartVersionPrefix string `yaml:"ChartVersionPrefix"`
-	ChartVersionKey string `yaml:"ChartVersionKey"`
-	ChartLocalFilename string `yaml:"ChartLocalFilename"`
-	ChartAddress string `yaml:"ChartAddress"`
-	ChartAuth struct {
-		User string `yaml:"User"`
-		Pass string `yaml:"Pass"`
-	} `yaml:"ChartAuth"`
-	ChartRepo struct {
-		Address string `yaml:"Address"`
-		User string `yaml:"User"`
-		Pass string `yaml:"Pass"`
-	} `yaml:"ChartRepo"`
-	
-	TgChatId   *int64  `yaml:"TgChatId,omitempty"`
-	TgMentions *string `yaml:"TgMentions,omitempty"`
-	
-	AlwaysForceNow *bool `yaml:"AlwaysForceNow,omitempty"`
-	ForceNow bool  `yaml:"ForceNow"`
-	NoWaitResources bool `yaml:"NoWaitResources"`
-	UpdateInterval *string `yaml:"UpdateInterval,omitempty"`
-	UpdateDelay *string `yaml:"UpdateDelay,omitempty"`
-	Timezone *string `yaml:"Timezone,omitempty"`
-	TimezoneLocation *time.Location
-	AllowedHoursList []string
-	AllowedHours *string `yaml:"AllowedHours,omitempty"`
-	UpdateIntervalDuration time.Duration
-	UpdateDelayDuration time.Duration
-	UpdateTimestamp time.Time
-	
-	GlobalValuesEnable *bool `yaml:"GlobalValuesEnable"`
-	
-	GlobalValuesText string
-	ValuesText string
-	EnvValuesText string
-	LocalValuesText string
-	ImagesValuesText string
-	
-	GlobalValues map[string]interface{}
-	Values map[string]interface{}
-	EnvValues map[string]interface{}
-	ImagesValuesList []map[string]interface{}
-	ImagesValues map[string]interface{}
-	LocalValues map[string]interface{} `yaml:"LocalValues,omitempty"`
-	
-	ValuesHash string
-}
-
-func (p *PackageConfig) FullName() string {
-	return F("%s.%s", p.ChartName, p.EnvName)
-}
-
-func (p *PackageConfig) GlobalValuesFilename() string {
-	return "global.values.yaml"
-}
-func (p *PackageConfig) ValuesFilename() string {
-	return F("%s.values.yaml", p.ChartName)
-}
-func (p *PackageConfig) EnvValuesFilename() string {
-	return F("%s.values.yaml", p.FullName())
-}
-func (p *PackageConfig) ImagesValuesFilename() string {
-	return F("%s.images.values.yaml", p.FullName())
-}
-
-func (p *PackageConfig) ValuesReportedHashFilename() string {
-	return F("%s.values.reported.hash.text", p.FullName())
-}
-func (p *PackageConfig) ValuesDeployedHashFilename() string {
-	return F("%s.values.deployed.hash.text", p.FullName())
-}
-func (p *PackageConfig) ValuesPermitHashFilename() string {
-	return F("%s.values.permit.hash.text", p.FullName())
-}
-
-func (p *PackageConfig) PausedFilename() string {
-	return F("%s.paused", p.FullName())
-}
-func (p *PackageConfig) UpdateTimestampFilename() string {
-	return F("%s.update.timestamp", p.FullName())
-}
-
-func (p *PackageConfig) HashId() string {
-	return F("#%s#%s#%s", p.ChartName, p.EnvName, p.ValuesHash)
-}
-
-func (p *PackageConfig) WriteValues(subdir string) error {
-	pkgdir := filepath.Join(ConfigDir, p.FullName(), subdir)
-	if err := os.RemoveAll(pkgdir); err!=nil {
-		return EF("RemoveAll %w", err)
-	}
-	if err := os.MkdirAll(pkgdir, 0700); err!=nil {
-		return EF("MkdirAll %w", err)
-	}
-	if p.LocalValues==nil {
-		if *p.GlobalValuesEnable {
-			if err := PutValuesTextFile(filepath.Join(p.FullName(), subdir, p.GlobalValuesFilename()), p.GlobalValuesText); err!=nil {
-				return EF("PutValuesTextFile %w", err)
-			}
-		}
-		if err := PutValuesTextFile(filepath.Join(p.FullName(), subdir, p.ValuesFilename()), p.ValuesText); err!=nil {
-			return EF("PutValuesTextFile %w", err)
-		}
-		if err := PutValuesTextFile(filepath.Join(p.FullName(), subdir, p.EnvValuesFilename()), p.EnvValuesText); err!=nil {
-			return EF("PutValuesTextFile %w", err)
-		}
-	} else {
-		if err := PutValuesTextFile(filepath.Join(p.FullName(), subdir, "local.values.yaml"), p.LocalValuesText); err!=nil {
-			return EF("PutValuesTextFile %w", err)
-		}
-	}
-	if err := PutValuesTextFile(filepath.Join(p.FullName(), subdir, p.ImagesValuesFilename()), p.ImagesValuesText); err!=nil {
-		return EF("PutValuesTextFile %w", err)
-	}
-	return nil
-}
-
-type ServerConfig struct {
-	ServerHostname string `yaml:"ServerHostname"`
-	EnvName string `yaml:"EnvName"`
-	Namespace string `yaml:"Namespace,omitempty"`
-	AlwaysForceNow *bool `yaml:"AlwaysForceNow,omitempty"`
-	UpdateInterval *string `yaml:"UpdateInterval,omitempty"`
-	UpdateDelay    *string `yaml:"UpdateDelay,omitempty"`
-	UpdateIntervalDuration time.Duration
-	UpdateDelayDuration    time.Duration
-	TgChatId   *int64  `yaml:"TgChatId,omitempty"`
-	TgMentions *string `yaml:"TgMentions,omitempty"`
-	Packages []PackageConfig `yaml:"Packages"`
-	
-	Timezone     *string `yaml:"Timezone,omitempty"`
-	AllowedHours *string `yaml:"AllowedHours,omitempty"`
-	TimezoneLocation *time.Location
-	AllowedHoursList []string
-	GlobalValuesEnable *bool `yaml:"GlobalValuesEnable"`
-	DryRun *bool `yaml:"DryRun,omitempty"`
-}
-
-type ChartAuthItem struct {
-	AddressPrefix string `yaml:"AddressPrefix"`
-	User string `yaml:"User"`
-	Pass string `yaml:"Pass"`
-}
-
-type HelmbotConfig struct {
-	ChartAuth []ChartAuthItem `yaml:"ChartAuth"`
-	DrLatestYaml []DrLatestYamlItem `yaml:"DrLatestYaml"`
-	Servers []ServerConfig `yaml:"Servers"`
-}
-
 // aws4 signature
 func S3NewRequest(method, name string, payload []byte) (req *http.Request, err error) {
 	req, err = http.NewRequest(method, ValuesS3Url+name, bytes.NewBuffer(payload))
@@ -1713,19 +1694,21 @@ func DeleteValuesS3(name string) (err error) {
 	return nil
 }
 
-type DrLatestYamlItem struct {
-	KeyPrefix        string `yaml:"KeyPrefix"`
-	KeyPrefixReplace string `yaml:"KeyPrefixReplace"`
-	RegistryUsername string `yaml:"RegistryUsername"`
-	RegistryPassword string `yaml:"RegistryPassword"`
+type VersionSlice []string
+func (vv VersionSlice) Len() int { return len(vv) }
+func (vv VersionSlice) Swap(i, j int) { vv[i], vv[j] = vv[j], vv[i] }
+func (vv VersionSlice) Less(a, b int) bool {
+	va, err := semver.NewVersion(vv[a])
+	if err!=nil { return true }
+	vb, err := semver.NewVersion(vv[b])
+	if err!=nil { return false }
+	return va.LessThan(vb)
 }
 
 type DrVersions []string
-
 func (vv DrVersions) Len() int {
 	return len(vv)
 }
-
 func (vv DrVersions) Less(i, j int) bool {
 	v1, v2 := vv[i], vv[j]
 	v1s := strings.Split(v1, ".")
@@ -1746,7 +1729,6 @@ func (vv DrVersions) Less(i, j int) bool {
 	}
 	return false
 }
-
 func (vv DrVersions) Swap(i, j int) {
 	vv[i], vv[j] = vv[j], vv[i]
 }
@@ -2056,19 +2038,6 @@ func tglog(msg string, chatid, replyid, editid int64) (msgid int64, err error) {
 	}
 	return tgresp.Result.MessageId, nil
 }
-
-
-type VersionSlice []string
-func (vv VersionSlice) Len() int { return len(vv) }
-func (vv VersionSlice) Swap(i, j int) { vv[i], vv[j] = vv[j], vv[i] }
-func (vv VersionSlice) Less(a, b int) bool {
-	va, err := semver.NewVersion(vv[a])
-	if err!=nil { return true }
-	vb, err := semver.NewVersion(vv[b])
-	if err!=nil { return false }
-	return va.LessThan(vb)
-}
-
 
 
 func init() {
