@@ -15,6 +15,9 @@ HostConfigFilename: "" # helmbot.config.hostname.yaml
 
 PackagesUpgradeInterval: "333s"
 
+ValuesYssUrl: ""
+ValuesYssPass: ""
+
 ValuesS3Url: ""
 ValuesS3User: ""
 ValuesS3Pass: ""

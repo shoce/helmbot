@@ -13,6 +13,8 @@ data:
   ConfigFilename: "{{$.Values.ConfigFilename}}"
   HostConfigFilename: "{{$.Values.HostConfigFilename}}"
   PackagesUpgradeInterval: "{{$.Values.PackagesUpgradeInterval}}"
+  ValuesYssUrl: "{{$.Values.ValuesYssUrl}}"
+  ValuesYssPass: "{{$.Values.ValuesYssPass}}"
   ValuesS3Url: "{{$.Values.ValuesS3Url}}"
   ValuesS3User: "{{$.Values.ValuesS3User}}"
   ValuesS3Pass: "{{$.Values.ValuesS3Pass}}"

@@ -12,7 +12,8 @@ registry.NewClient installstatus
 ImagesValues diff term signal Wait
 ChartAuth GetValues func perr( VERBOSE
 chartauthuser DEBUG GetValues 
-Sleep time.Sleep
+Sleep time.Sleep DeleteValuesYss
+stamp Mkdir
 */
 /*
 GoGet
@@ -55,6 +56,7 @@ import (
 	semver "github.com/Masterminds/semver/v3"
 	dregistry "github.com/rusenask/docker-registry-client/registry"
 	tg "github.com/shoce/tg"
+	yssclient "github.com/shoce/yss/client"
 	
 	helmaction "helm.sh/helm/v4/pkg/action"
 	helmchart "helm.sh/helm/v4/pkg/chart"
@@ -101,10 +103,11 @@ var (
 	HostConfigFilename string
 	PackagesUpgradeInterval time.Duration
 
+	YssClient yssclient.YssClient
+
 	ValuesS3Url string
 	ValuesS3User string
 	ValuesS3Pass string
-
 	ValuesS3UrlHost string
 	ValuesS3UrlPath string
 
@@ -597,9 +600,20 @@ func ServerPackagesUpdate() (err error) {
 			p.perr(F("ERROR GetValuesText %v", err))
 		}
 		
-		updatetimestampfilename := filepath.Join(ConfigDir, p.UpdateTimestampFilename())
-		if updatetimestampfilestat, err := os.Stat(updatetimestampfilename); err==nil {
-			p.UpdateTimestamp = updatetimestampfilestat.ModTime()
+		updatetimestampfilepath := filepath.Join(ConfigDir, p.UpdateTimestampFilename())
+		if YssClient.Url=="" {
+			if fstat, err := os.Stat(updatetimestampfilepath); err==nil {
+				p.UpdateTimestamp = fstat.ModTime()
+			}
+		} else {
+			hh, err := YssClient.Head(p.UpdateTimestampFilename())
+			if err!=nil {
+				p.perr(F("ERROR YssClient.Head [%s] %v", p.UpdateTimestampFilename(), err))
+			}
+			p.UpdateTimestamp, err = time.Parse(time.RFC1123, hh.Get("Date"))
+			if err!=nil {
+				p.perr(F("ERROR YssClient.Head [%s] time.Parse [%s] %v", p.UpdateTimestampFilename(), hh.Get("Date"), err))
+			}
 		}
 		
 		// TODO check values for updates more often but not images.values
@@ -874,12 +888,19 @@ func ServerPackagesUpdate() (err error) {
 		// UPDATE TIMESTAMP
 		//
 		
-		err = os.Chtimes(updatetimestampfilename, timenow, timenow)
-		if os.IsNotExist(err) {
-			if f, err := os.Create(updatetimestampfilename); err==nil {
-				f.Close()
-			} else {
-				p.perr(F("ERROR create timestamp file [%s] %v", updatetimestampfilename, err))
+		if YssClient.Url!="" {
+			err = YssClient.Put(p.UpdateTimestampFilename(), nil)
+			if err!=nil {
+					p.perr(F("ERROR update timestamp file [%s] %v", p.UpdateTimestampFilename(), err))
+			}
+		} else {
+			err = os.Chtimes(updatetimestampfilepath, timenow, timenow)
+			if os.IsNotExist(err) {
+				if f, err := os.Create(updatetimestampfilepath); err==nil {
+					f.Close()
+				} else {
+					p.perr(F("ERROR create timestamp file [%s] %v", updatetimestampfilepath, err))
+				}
 			}
 		}
 
@@ -1367,17 +1388,11 @@ func ServerPackagesUpdate() (err error) {
 }
 
 func ProcessServersPackages(servers []ServerConfig) (packages []PackageConfig, err error) {
-
 	for _, s := range servers {
-
-		if s.ServerHostname != ServerHostname {
-			continue
-		}
-
+		if s.ServerHostname != ServerHostname { continue }
 		if s.AllowedHours!=nil {
 			s.AllowedHoursList = strings.Fields(*s.AllowedHours)
 		}
-
 		if s.Timezone==nil || *s.Timezone=="" {
 			tzutc := "UTC"
 			s.Timezone = &tzutc
@@ -1386,40 +1401,21 @@ func ProcessServersPackages(servers []ServerConfig) (packages []PackageConfig, e
 			s.TimezoneLocation, err = time.LoadLocation(*s.Timezone)
 			if err!=nil { return nil, err }
 		}
-
 		if s.UpdateInterval!=nil && *s.UpdateInterval!="" {
 			s.UpdateIntervalDuration, err = time.ParseDuration(*s.UpdateInterval)
 			if err!=nil { return nil, err }
 		}
-
 		if s.UpdateDelay!=nil && *s.UpdateDelay!="" {
 			s.UpdateDelayDuration, err = time.ParseDuration(*s.UpdateDelay)
 			if err!=nil { return nil, err }
 		}
-
-		if s.GlobalValuesEnable==nil {
-			s.GlobalValuesEnable = &FALSE
-		}
-
-		if s.DryRun==nil {
-			s.DryRun = &FALSE
-		}
-
+		if s.GlobalValuesEnable==nil { s.GlobalValuesEnable = &FALSE }
+		if s.DryRun==nil { s.DryRun = &FALSE }
 		for _, p := range s.Packages {
-
-			if p.ChartName=="" {
-				return nil, EF("package ChartName is empty")
-			}
-
-			if p.EnvName=="" {
-				p.EnvName = s.EnvName
-			}
-			if p.EnvName=="" {
-				return nil, EF("package EnvName is empty")
-			}
-
+			if p.ChartName=="" { return nil, EF("package ChartName is empty") }
+			if p.EnvName=="" { p.EnvName = s.EnvName }
+			if p.EnvName=="" { return nil, EF("package EnvName is empty") }
 			p.Name = F("%s-%s", p.ChartName, p.EnvName)
-
 			if p.Namespace=="" {
 				if s.Namespace!="" {
 					p.Namespace = s.Namespace
@@ -1427,21 +1423,17 @@ func ProcessServersPackages(servers []ServerConfig) (packages []PackageConfig, e
 					p.Namespace = F("%s-%s", p.ChartName, p.EnvName)
 				}
 			}
-
 			p.ServerHostname = &s.ServerHostname
-
 			if p.AllowedHours==nil {
 				p.AllowedHours = s.AllowedHours
 				p.AllowedHoursList = s.AllowedHoursList
 			} else {
 				p.AllowedHoursList = strings.Fields(*p.AllowedHours)
 			}
-
 			if p.Timezone==nil {
 				p.Timezone = s.Timezone
 				p.TimezoneLocation = s.TimezoneLocation
 			}
-
 			if p.AlwaysForceNow==nil {
 				if s.AlwaysForceNow==nil {
 					varfalse := false
@@ -1450,7 +1442,6 @@ func ProcessServersPackages(servers []ServerConfig) (packages []PackageConfig, e
 					p.AlwaysForceNow = s.AlwaysForceNow
 				}
 			}
-
 			if p.UpdateInterval==nil {
 				p.UpdateInterval = s.UpdateInterval
 				p.UpdateIntervalDuration = s.UpdateIntervalDuration
@@ -1458,7 +1449,6 @@ func ProcessServersPackages(servers []ServerConfig) (packages []PackageConfig, e
 				p.UpdateIntervalDuration, err = time.ParseDuration(*p.UpdateInterval)
 				if err!=nil { return nil, err }
 			}
-
 			if p.UpdateDelay==nil {
 				p.UpdateDelay = s.UpdateDelay
 				p.UpdateDelayDuration = s.UpdateDelayDuration
@@ -1466,11 +1456,9 @@ func ProcessServersPackages(servers []ServerConfig) (packages []PackageConfig, e
 				p.UpdateDelayDuration, err = time.ParseDuration(*p.UpdateDelay)
 				if err!=nil { return nil, err }
 			}
-
 			if p.ChartVersion!="" && p.ChartVersionPrefix!="" && !strings.HasPrefix(p.ChartVersion, p.ChartVersionPrefix) {
 				return nil, EF("package ChartVersion does not match ChartVersionPrefix")
 			}
-
 			if p.ChartVersionKey=="" {
 				ww := strings.Split(p.ChartName, "-")
 				for i := range ww {
@@ -1478,61 +1466,41 @@ func ProcessServersPackages(servers []ServerConfig) (packages []PackageConfig, e
 				}
 				p.ChartVersionKey = "HelmChartVersion" + strings.Join(ww, "")
 			}
-
-			if p.TgChatId==nil {
-				p.TgChatId = s.TgChatId
-			}
-			if p.TgMentions==nil {
-				p.TgMentions = s.TgMentions
-			}
-
-			if p.DryRun==nil {
-				p.DryRun = s.DryRun
-			}
-
-			if p.GlobalValuesEnable==nil {
-				p.GlobalValuesEnable = s.GlobalValuesEnable
-			}
-
+			if p.TgChatId==nil { p.TgChatId = s.TgChatId }
+			if p.TgMentions==nil { p.TgMentions = s.TgMentions }
+			if p.DryRun==nil { p.DryRun = s.DryRun }
+			if p.GlobalValuesEnable==nil { p.GlobalValuesEnable = s.GlobalValuesEnable }
 			p.GlobalValues = make(map[string]interface{})
 			p.Values = make(map[string]interface{})
 			p.EnvValues = make(map[string]interface{})
 			p.ImagesValues = make(map[string]interface{})
-
 			packages = append(packages, p)
-
 		}
-
 	}
-
 	return packages, nil
 }
 
 func GetValuesText(fname string, valuestext *string, notexistok bool) (err error) {
-	if ValuesS3UrlHost!="" {
-		return GetValuesTextS3(fname, valuestext, notexistok)
-	}
+	if YssClient.Url!="" { return GetValuesTextYss(fname, valuestext, notexistok) }
+	if ValuesS3UrlHost!="" { return GetValuesTextS3(fname, valuestext, notexistok) }
 	return GetValuesTextFile(fname, valuestext, notexistok)
 }
 
 func GetValues(fname string, valuestext *string, values interface{}) (err error) {
-	if ValuesS3UrlHost!="" {
-		return GetValuesS3(fname, valuestext, values)
-	}
+	if YssClient.Url!="" { return GetValuesYss(fname, valuestext, values) }
+	if ValuesS3UrlHost!="" { return GetValuesS3(fname, valuestext, values) }
 	return GetValuesFile(fname, valuestext, values)
 }
 
 func PutValuesText(fname string, valuestext string) (err error) {
-	if ValuesS3UrlHost!="" {
-		return PutValuesTextS3(fname, valuestext)
-	}
+	if YssClient.Url!="" { return PutValuesTextYss(fname, valuestext) }
+	if ValuesS3UrlHost!="" { return PutValuesTextS3(fname, valuestext) }
 	return PutValuesTextFile(fname, valuestext)
 }
 
 func DeleteValues(fname string) (err error) {
-	if ValuesS3UrlHost!="" {
-		return DeleteValuesS3(fname)
-	}
+	if YssClient.Url!="" { return DeleteValuesYss(fname) }
+	if ValuesS3UrlHost!="" { return DeleteValuesS3(fname) }
 	return DeleteValuesFile(fname)
 }
 
@@ -1630,7 +1598,17 @@ func S3NewRequest(method, name string, payload []byte) (req *http.Request, err e
 	req.Header.Set("Authorization", authorization)
 	return req, nil
 }
-
+func DeleteValuesS3(name string) (err error) {
+	perr(F("DEBUG DeleteValuesS3 [%s]", AtonString(name)))
+	if req, err := S3NewRequest(http.MethodDelete, name, nil); err!=nil {
+		return EF("DeleteValuesS3 [%s] %w", AtonString(name), err)
+	} else if resp, err := http.DefaultClient.Do(req); err!=nil {
+		return EF("DeleteValuesS3 [%s] %w", AtonString(name), err)
+	} else if resp.StatusCode != 200 {
+		return EF("DeleteValuesS3 [%s] s3 server response status %s", AtonString(name), resp.Status)
+	}
+	return nil
+}
 func GetValuesTextS3(name string, valuestext *string, notexistok bool) (err error) {
 	var respbody string
 	if req, err := S3NewRequest(http.MethodGet, name, nil); err!=nil {
@@ -1653,7 +1631,6 @@ func GetValuesTextS3(name string, valuestext *string, notexistok bool) (err erro
 	*valuestext = respbody
 	return nil
 }
-
 func GetValuesS3(name string, valuestext *string, values interface{}) (err error) {
 	if valuestext==nil {
 		var valuestext1 string
@@ -1666,7 +1643,6 @@ func GetValuesS3(name string, valuestext *string, values interface{}) (err error
 	if err!=nil { return EF("GetValuesS3 [%s] Decode %w", name, err) }
 	return nil
 }
-
 func PutValuesTextS3(name string, valuestext string) (err error) {
 	perr(F(
 		"DEBUG PutValuesTextS3 len %d %s [%s]", 
@@ -1682,16 +1658,43 @@ func PutValuesTextS3(name string, valuestext string) (err error) {
 	return nil
 }
 
-func DeleteValuesS3(name string) (err error) {
-	perr(F("DEBUG DeleteValuesS3 [%s]", AtonString(name)))
-	if req, err := S3NewRequest(http.MethodDelete, name, nil); err!=nil {
-		return EF("DeleteValuesS3 [%s] %w", AtonString(name), err)
-	} else if resp, err := http.DefaultClient.Do(req); err!=nil {
-		return EF("DeleteValuesS3 [%s] %w", AtonString(name), err)
-	} else if resp.StatusCode != 200 {
-		return EF("DeleteValuesS3 [%s] s3 server response status %s", AtonString(name), resp.Status)
+func DeleteValuesYss(name string) (err error) {
+	perr(F("DEBUG DeleteValuesYss [%s]", AtonString(name)))
+	err = YssClient.Delete(name)
+	return err
+}
+func GetValuesTextYss(name string, valuestext *string, notexistok bool) (err error) {
+	perr(F("DEBUG GetValuesTextYss [%s]", AtonString(name)))
+	bb, err := YssClient.Get(name)
+	if err!=nil {
+		// TODO check err is not exist
+		if notexistok { return nil }
+		return err
 	}
+	respbody := string(bb)
+	*valuestext = respbody
 	return nil
+}
+func GetValuesYss(name string, valuestext *string, values interface{}) (err error) {
+	perr(F("DEBUG GetValuesYss [%s]", AtonString(name)))
+	if valuestext==nil {
+		var valuestext1 string
+		valuestext = &valuestext1
+	}
+	err = GetValuesTextYss(name, valuestext, false)
+	if err!=nil { return EF("GetValuesYss [%s] GetValuesTextYss %w", name, err) }
+	de := yaml.NewDecoder(strings.NewReader(*valuestext))
+	err = de.Decode(values)
+	if err!=nil { return EF("GetValuesYss [%s] Decode %w", name, err) }
+	return nil
+}
+func PutValuesTextYss(name string, valuestext string) (err error) {
+	perr(F(
+		"DEBUG PutValuesTextYss name[%s] len<%d> data[%s]", 
+		AtonString(name), len(valuestext), strings.ReplaceAll(valuestext, NL, " <nl> "),
+	))
+	err = YssClient.Put(name, []byte(valuestext))
+	return err
 }
 
 type VersionSlice []string
@@ -1706,9 +1709,8 @@ func (vv VersionSlice) Less(a, b int) bool {
 }
 
 type DrVersions []string
-func (vv DrVersions) Len() int {
-	return len(vv)
-}
+func (vv DrVersions) Len() int { return len(vv) }
+func (vv DrVersions) Swap(i, j int) { vv[i], vv[j] = vv[j], vv[i] }
 func (vv DrVersions) Less(i, j int) bool {
 	v1, v2 := vv[i], vv[j]
 	v1s := strings.Split(v1, ".")
@@ -1728,9 +1730,6 @@ func (vv DrVersions) Less(i, j int) bool {
 		}
 	}
 	return false
-}
-func (vv DrVersions) Swap(i, j int) {
-	vv[i], vv[j] = vv[j], vv[i]
 }
 
 func drlatestyaml(helmvalues map[string]interface{}, drlatestyamlitems []DrLatestYamlItem, imagesvalues *map[string]interface{}) (err error) {
@@ -2063,6 +2062,7 @@ func init() {
 		DEBUG = true
 		perr(F("DEBUG <%t>", DEBUG))
 		tg.DEBUG = DEBUG
+		YssClient.DEBUG = DEBUG
 		// SET VERBOSE IF DEBUG
 		if !VERBOSE {
 			VERBOSE = true
@@ -2108,6 +2108,22 @@ func init() {
 		exit(1)
 	}
 	perr(F("DEBUG PackagesUpgradeInterval <%s>", PackagesUpgradeInterval))
+
+	if v := os.Getenv("ValuesYssUrl"); v=="" {
+		perr(F("WARNING empty ValuesYssUrl env var"))
+	} else if _, err := url.Parse(v); err!=nil {
+		perr(F("ERROR ValuesYssUrl [%s] parse %v", v, err))
+		exit(1)
+	} else {
+		YssClient.Url = v
+	}
+	perr(F("DEBUG YssClient.Url [%s]", YssClient.Url))
+	if v := os.Getenv("ValuesYssPass"); v!="" {
+		YssClient.Pass = v
+	}
+	if YssClient.Pass=="" && YssClient.Url!="" {
+		perr(F("WARNING empty ValuesYssPass env var"))
+	}
 
 	ValuesS3Url = os.Getenv("ValuesS3Url")
 	if ValuesS3Url=="" {

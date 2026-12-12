@@ -1,13 +1,10 @@
 # https://github.com/docker/build-push-action
 # https://docs.github.com/en/actions/learn-github-actions/contexts
-
 name: "docker"
-
 permissions:
   contents: "write"
   packages: "write"
   id-token: "write"
-
 on:
   push:
     branches:
@@ -17,14 +14,10 @@ on:
       - "helm/**"
       - ".github/workflows/helm.yaml"
       - ".github/workflows/dagger.yaml"
-
 env:
   REGISTRY: "ghcr.io"
-
 jobs:
-  
   imageversion:
-  
     runs-on: "ubuntu-latest"
     outputs:
       IMAGE: "${{steps.output.outputs.IMAGE}}"
@@ -39,9 +32,7 @@ jobs:
         run: |
           echo "IMAGE=${IMAGE}" >> "$GITHUB_OUTPUT"
           echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
-  
   build-push:
-    
     if: true
     needs: "imageversion"
     strategy:
@@ -52,31 +43,24 @@ jobs:
           - arch: "arm64"
             runner: "ubuntu-24.04-arm"
     runs-on: "${{matrix.runner}}"
-    
     env:
       IMAGE: "${{needs.imageversion.outputs.IMAGE}}"
       VERSION: "${{needs.imageversion.outputs.VERSION}}"
-    
     steps:
-
       - uses: "shoce/action-checkout@v1"
-
       # https://github.com/docker/setup-buildx-action/tags
       - uses: "docker/setup-buildx-action@v4"
-
       # https://github.com/docker/login-action/tags
       - uses: "docker/login-action@v4"
         with:
           registry: "${{env.REGISTRY}}"
           username: "${{github.repository_owner}}"
           password: "${{secrets.GITHUB_TOKEN}}"
-
       # https://github.com/docker/metadata-action/tags
       - uses: "docker/metadata-action@v6"
         id: "meta"
         with:
           images: "${{env.REGISTRY}}/${{github.repository}}/${{github.ref_name}}"
-
       # https://github.com/docker/build-push-action/tags
       - uses: "docker/build-push-action@v7"
         with:
@@ -87,9 +71,7 @@ jobs:
           labels: ${{steps.meta.outputs.labels}}
           cache-from: "type=gha"
           cache-to: "type=gha,mode=max"
-
       - uses: "shoce/action-git-tag@v1"
-
       # https://github.com/actions/delete-package-versions/tags
       - uses: actions/delete-package-versions@v5
         with:
@@ -97,35 +79,26 @@ jobs:
           package-type: "container"
           min-versions-to-keep: 6
           delete-only-untagged-versions: "false"
-
-
   manifest:
-    
     needs:
       - "imageversion"
       - "build-push"
-    
     runs-on: "ubuntu-24.04"
-    
     env:
       IMAGE: "${{needs.imageversion.outputs.IMAGE}}"
       VERSION: "${{needs.imageversion.outputs.VERSION}}"
-    
     steps:
-      
       - uses: "docker/login-action@v4"
         with:
           registry: "${{env.REGISTRY}}"
           username: "${{github.actor}}"
           password: "${{secrets.GITHUB_TOKEN}}"
-      
       - name: "multi-arch manifest"
         run: |
           docker buildx imagetools create \
             -t "${IMAGE}:${VERSION}" \
             "${IMAGE}/amd64:${VERSION}" \
-            "${IMAGE}/arm64:${VERSION}" 
-
+            "${IMAGE}/arm64:${VERSION}"
       # https://github.com/actions/delete-package-versions/tags
       - uses: actions/delete-package-versions@v5
         with:
@@ -134,5 +107,4 @@ jobs:
           min-versions-to-keep: 12
           delete-only-untagged-versions: "false"
 
-  
 

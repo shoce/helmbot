@@ -1,11 +1,9 @@
 
 name: "dagger"
-
 permissions:
   contents: "write"
   packages: "write"
   id-token: "write"
-
 on:
   push:
     branches:
@@ -15,25 +13,17 @@ on:
       - "helm/**"
       - ".github/workflows/helm.yaml"
       - ".github/workflows/docker.yaml"
-
 env:
   REGISTRY: "ghcr.io"
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   DAGGER_NO_NAG: 1
-
 jobs:
   build-publish:
-    
     if: false
-    
     runs-on: "ubuntu-24.04"
-    
     steps:
-
       - uses: shoce/action-version@v1
-
       - uses: shoce/action-checkout@v1
-
       # https://github.com/dagger/dagger-for-github
       - uses: dagger/dagger-for-github@v7
         env:
@@ -46,9 +36,7 @@ jobs:
             --username=${{ github.repository_owner }}
             --password=env:GITHUB_TOKEN
             --image=${{ github.repository }}/${{ github.ref_name }}:$VERSION
-
       - uses: shoce/action-git-tag@v1
-
       # https://github.com/actions/delete-package-versions
       - uses: actions/delete-package-versions@v5
         with:
