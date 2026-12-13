@@ -13,7 +13,7 @@ ImagesValues diff term signal Wait
 ChartAuth GetValues func perr( VERBOSE
 chartauthuser DEBUG GetValues 
 Sleep time.Sleep DeleteValuesYss
-stamp Mkdir
+stamp Mkdir tglog( if !
 */
 /*
 GoGet
@@ -375,7 +375,7 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		rupdate.Message = rupdate.ChannelPost
 	}
 	perr(F("DEBUG webhook TgUpdate %+v", rupdate))
-	if !slices.Contains(TgChatIds, rupdate.Message.Chat.Id) {
+	if ! slices.Contains(TgChatIds, rupdate.Message.Chat.Id) {
 		perr(F("DEBUG webhook reply to message chat id not valid"))
 		return
 	}
@@ -391,7 +391,7 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	perr(F("DEBUG webhook reply to message text valid"))
-	if !slices.Contains(TgChatIds, rupdate.Message.Chat.Id) {
+	if ! slices.Contains(TgChatIds, rupdate.Message.Chat.Id) {
 		perr(F("DEBUG webhook message chat id not valid"))
 		return
 	}
@@ -411,7 +411,7 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 	perr(F("VERBOSE webhook update env name [%s]", UpdateEnvName))
 	perr(F("VERBOSE webhook update values hash [%s]", UpdateValuesHash))
 	p := PackageConfig{ChartName: UpdateChartName, EnvName: UpdateEnvName}
-	if !slices.Contains(TgBossUserIds, rupdate.Message.From.Id) && !slices.Contains(TgChatIds, rupdate.Message.ReplyToMessage.SenderChat.Id) {
+	if ! slices.Contains(TgBossUserIds, rupdate.Message.From.Id) && !slices.Contains(TgChatIds, rupdate.Message.ReplyToMessage.SenderChat.Id) {
 		perr(F("DEBUG webhook message user id not valid"))
 		if _, tgerr = tglog(
 			tg.Bold(tg.Esc(tg.F("Your request to force update %s-%s is NOT accepted.", p.ChartName, p.EnvName)))+NL+NL+tg.Esc("Check helmbot TgBossUserIds config value."),
@@ -747,7 +747,7 @@ func ServerPackagesUpdate() (err error) {
 			chartpath = filepath.Join(ConfigDir, F("%s-%s.tgz", chartname, chartversion))
 			p.perr(F("DEBUG local chartpath [%s] exists <%t>", chartpath, fileExists(chartpath)))
 			
-			if !fileExists(chartpath) {
+			if ! fileExists(chartpath) {
 				if len(repochartversion.URLs) == 0 {
 					return EF("packages chart %s: no chart urls", p.ChartName)
 				}
@@ -828,14 +828,14 @@ func ServerPackagesUpdate() (err error) {
 				chartpath = filepath.Join(ConfigDir, F("%s-%s.tgz", chartname, chartversion))
 				p.perr(F("DEBUG local chartpath [%s] exists <%t>", chartpath, fileExists(chartpath)))
 			}
-			if !fileExists(chartpath) {
+			if ! fileExists(chartpath) {
 				chartpath, _, err = chartdownloader.DownloadTo(p.ChartAddress, chartversion, ConfigDir)
 				if err!=nil { return EF("chartdownloader DownloadTo [%s] %w", p.ChartAddress, err) }
 			}
 			
 		} else if p.ChartLocalFilename!="" {
 			
-			if !strings.HasSuffix(p.ChartLocalFilename, ".tgz") {
+			if ! strings.HasSuffix(p.ChartLocalFilename, ".tgz") {
 				return EF("ChartLocalFilename [%s] is not a .tgz file", p.ChartLocalFilename)
 			}
 			
@@ -1744,7 +1744,7 @@ func drlatestyaml(helmvalues map[string]interface{}, drlatestyamlitems []DrLates
 	for hvkey, hvvalue := range helmvalues {
 		var drerr error = nil
 		for _, e := range drlatestyamlitems {
-			if !strings.HasPrefix(hvkey, e.KeyPrefix) { continue }
+			if ! strings.HasPrefix(hvkey, e.KeyPrefix) { continue }
 			imagename := hvkey
 			imagenamereplace := e.KeyPrefixReplace + strings.TrimPrefix(imagename, e.KeyPrefix)
 			perr(F("DEBUG drlatestyaml [%s]", AtonString(imagename)))
@@ -1761,7 +1761,7 @@ func drlatestyaml(helmvalues map[string]interface{}, drlatestyamlitems []DrLates
 			}
 			perr(F("DEBUG drlatestyaml [%s] empty, fetching versions list", AtonString(imagenamereplace)))
 			imageurl := hvvalue.(string)
-			if !strings.HasPrefix(imageurl, "https://") && !strings.HasPrefix(imageurl, "http://") {
+			if ! strings.HasPrefix(imageurl, "https://") && !strings.HasPrefix(imageurl, "http://") {
 				imageurl = "https://" + imageurl
 			}
 			var u *url.URL
@@ -1849,7 +1849,7 @@ func TgSetWebhook(url string, allowedupdates []string, secrettoken string) error
 	if err!=nil { return EF("io.ReadAll: %w", err) }
 	err = json.NewDecoder(bytes.NewBuffer(swrespbody)).Decode(&swresp)
 	if err!=nil { return EF("json.Decoder.Decode: %w", err) }
-	if !swresp.OK || !swresp.Result {
+	if ! swresp.OK || !swresp.Result {
 		return EF("url [%s] data [%s] api response not ok %+v", AtonString(tgapiurl), AtonString(string(swreqjs)), swresp)
 	}
 	return nil
@@ -2001,17 +2001,15 @@ func (p *PackageConfig) perr(msg string) {
 
 func (p *PackageConfig) tglog(tgmsg string, tgreplyid, tgeditid int64) (msgid int64, err error) {
 	tgchatid := TgBossUserIds[0]
-	if p.TgChatId!=nil {
-		tgchatid = *p.TgChatId
-	}
+	if p.TgChatId!=nil { tgchatid = *p.TgChatId }
 	tgmsg += tg.Code(p.HashId())
 	return tglog(tgmsg, tgchatid, tgreplyid, tgeditid)
 }
 
 func tglog(msg string, chatid, replyid, editid int64) (msgid int64, err error) {
-	// TODO proper formatting escaping
+	perr("INFO tglog chatid<%d> replyid<%d> editid<%d> msg[-" + NL + msg + NL + "-]")
 	req := tg.SendMessageRequest{
-		ChatId: F("%d", chatid),
+		ChatId: FI(chatid, 10),
 		MessageId: editid,
 		ReplyToMessageId: replyid,
 		Text: msg,
@@ -2024,18 +2022,18 @@ func tglog(msg string, chatid, replyid, editid int64) (msgid int64, err error) {
 	reqjsBuffer := bytes.NewBuffer(reqjs)
 	// TODO TgApiUrl
 	tgurl := F("%s/bot%s/sendMessage", TgApiUrl, TgToken)
-	if req.MessageId != 0 {
+	if req.MessageId!=0 {
 		tgurl = F("%s/bot%s/editMessageText", TgApiUrl, TgToken)
 	}
 	var resp *http.Response
 	// https://pkg.go.dev/http#Post
 	hclient := &http.Client{Timeout: HttpTimeoutDef}
 	resp, err = hclient.Post( tgurl, "application/json", reqjsBuffer, )
-	if err!=nil { return 0, EF("url [%s] data [%s] %v", AtonString(tgurl), AtonString(string(reqjs)), err) }
+	if err!=nil { return 0, err }
 	var tgresp tg.MessageResponse
 	err = json.NewDecoder(resp.Body).Decode(&tgresp)
-	if err!=nil { return 0, EF("%v", err) }
-	if !tgresp.Ok {
+	if err!=nil { return 0, err }
+	if ! tgresp.Ok {
 		return 0, EF("url [%s] data [%s] api response not ok %+v", AtonString(tgurl), AtonString(string(reqjs)), tgresp)
 	}
 	return tgresp.Result.MessageId, nil
@@ -2048,6 +2046,10 @@ func init() {
 	perr(F("INFO helmbot version [%s]", VERSION))
 
 	HOSTNAME, err = os.Hostname()
+	if err!=nil {
+		perr(F("ERROR get hostname %v", err))
+		exit(1)
+	}
 	perr(F("INFO HOSTNAME [%s]", HOSTNAME))
 
 	UpdateHashIdRe, err = regexp.Compile(UpdateHashIdReString)
@@ -2056,22 +2058,15 @@ func init() {
 		exit(1)
 	}
 
-	if os.Getenv("VERBOSE")!="" {
-		VERBOSE = true
-		perr(F("INFO VERBOSE <%t>", VERBOSE))
-	}
-
+	if os.Getenv("VERBOSE")!="" { VERBOSE = true }
 	if os.Getenv("DEBUG")!="" {
 		DEBUG = true
-		perr(F("INFO DEBUG <%t>", DEBUG))
 		tg.DEBUG = DEBUG
 		YssClient.DEBUG = DEBUG
-		// SET VERBOSE IF DEBUG
-		if !VERBOSE {
-			VERBOSE = true
-			perr(F("INFO VERBOSE <%t>", VERBOSE))
-		}
+		VERBOSE = true
 	}
+	perr(F("INFO VERBOSE <%t>", VERBOSE))
+	perr(F("INFO DEBUG <%t>", DEBUG))
 
 	ServerHostname = os.Getenv("ServerHostname")
 	if ServerHostname=="" {
@@ -2085,11 +2080,11 @@ func init() {
 		perr(F("ERROR empty ConfigDir env var"))
 		exit(1)
 	}
-	if !filepath.IsAbs(ConfigDir) {
+	if ! filepath.IsAbs(ConfigDir) {
 		perr(F("ERROR ConfigDir [%s] must be an absolute path", ConfigDir))
 		exit(1)
 	}
-	if !dirExists(ConfigDir) {
+	if ! dirExists(ConfigDir) {
 		perr(F("ERROR ConfigDir [%s] does not exist", ConfigDir))
 		exit(1)
 	}
@@ -2140,12 +2135,10 @@ func init() {
 		ValuesS3UrlPath = u.Path
 	}
 	perr(F("INFO ValuesS3Url [%s]", ValuesS3Url))
-
 	ValuesS3User = os.Getenv("ValuesS3User")
 	if ValuesS3User=="" && ValuesS3UrlHost!="" {
 		perr(F("WARNING empty ValuesS3User env var"))
 	}
-
 	ValuesS3Pass = os.Getenv("ValuesS3Pass")
 	if ValuesS3Pass=="" && ValuesS3UrlHost!="" {
 		perr(F("WARNING empty ValuesS3Pass env var"))
@@ -2162,13 +2155,11 @@ func init() {
 	}
 	perr(F("INFO TgApiUrl [%s]", TgApiUrl))
 	perr(F("INFO tg.ApiUrl [%s]", tg.ApiUrl))
-
 	TgToken = os.Getenv("TgToken")
 	if TgToken=="" {
 		perr(F("ERROR empty TgToken env var"))
 		exit(1)
 	}
-
 	if TgToken!="" {
 		botuserid := strings.Split(TgToken, ":")[0]
 		userid, err := strconv.Atoi(botuserid)
@@ -2182,25 +2173,20 @@ func init() {
 		perr(F("ERROR empty or invalid bot user id"))
 		exit(1)
 	}
-
 	TgAdminMention = os.Getenv("TgAdminMention")
 	if TgAdminMention=="" {
 		perr(F("WARNING empty TgAdminMention env var"))
 	}
-
 	TgWebhookHost = os.Getenv("TgWebhookHost")
 	if TgWebhookHost=="" {
 		perr(F("WARNING empty TgWebhookHost env var"))
 	}
-
 	TgWebhookUrl = os.Getenv("TgWebhookUrl")
 	perr(F("INFO TgWebhookUrl [%s]", TgWebhookUrl))
-
 	TgWebhookToken = os.Getenv("TgWebhookToken")
 	if TgWebhookToken=="" {
 		perr(F("WARNING empty TgWebhookToken env var"))
 	}
-
 	for _, i := range strings.Fields(os.Getenv("TgChatIds")) {
 		if i=="" { continue }
 		chatid, err := strconv.Atoi(i)
@@ -2213,7 +2199,6 @@ func init() {
 		perr(F("ERROR empty or invalid TgChatIds env var"))
 		exit(1)
 	}
-
 	for _, i := range strings.Fields(os.Getenv("TgBossUserIds")) {
 		if i=="" { continue }
 		userid, err := strconv.Atoi(i)
