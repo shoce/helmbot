@@ -14,11 +14,13 @@ ChartAuth GetValues func perr( VERBOSE
 chartauthuser DEBUG GetValues 
 Sleep time.Sleep DeleteValuesYss
 stamp Mkdir tglog( if ! HelmUninstall
+fmttime UninstallBeforeUpdate 
 */
 /*
 GoGet
 GoBuildNull
 GoFixDiff
+go run ./buildgo/*.go
 */
 
 package main
@@ -193,7 +195,8 @@ type PackageConfig struct {
 	Namespace string `yaml:"Namespace,omitempty"`
 	DryRun *bool `yaml:"DryRun,omitempty"`
 	Uninstall bool `yaml:"Uninstall,omitempty"`
-	
+	UninstallBeforeUpdate []string `yaml:"UninstallBeforeUpdate,flow,omitempty"`
+
 	ChartVersion string `yaml:"ChartVersion"`
 	ChartVersionPrefix string `yaml:"ChartVersionPrefix"`
 	ChartVersionKey string `yaml:"ChartVersionKey"`
@@ -208,10 +211,10 @@ type PackageConfig struct {
 		User string `yaml:"User"`
 		Pass string `yaml:"Pass"`
 	} `yaml:"ChartRepo"`
-	
+
 	TgChatId *int64  `yaml:"TgChatId,omitempty"`
 	TgMentions *string `yaml:"TgMentions,omitempty"`
-	
+
 	AlwaysForceNow *bool `yaml:"AlwaysForceNow,omitempty"`
 	ForceNow bool  `yaml:"ForceNow"`
 	NoWaitResources bool `yaml:"NoWaitResources"`
@@ -407,10 +410,10 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 	UpdateChartName := UpdateHashIdSubmatch[1]
 	UpdateEnvName := UpdateHashIdSubmatch[2]
 	UpdateValuesHash := UpdateHashIdSubmatch[3]
-	perr(F("VERBOSE webhook update hash id [%s]", UpdateHashId))
-	perr(F("VERBOSE webhook update helm name [%s]", UpdateChartName))
-	perr(F("VERBOSE webhook update env name [%s]", UpdateEnvName))
-	perr(F("VERBOSE webhook update values hash [%s]", UpdateValuesHash))
+	perr(F("INFO webhook update hash id [%s]", UpdateHashId))
+	perr(F("INFO webhook update helm name [%s]", UpdateChartName))
+	perr(F("INFO webhook update env name [%s]", UpdateEnvName))
+	perr(F("INFO webhook update values hash [%s]", UpdateValuesHash))
 	p := PackageConfig{ChartName: UpdateChartName, EnvName: UpdateEnvName}
 	if ! slices.Contains(TgBossUserIds, rupdate.Message.From.Id) && ! slices.Contains(TgChatIds, rupdate.Message.ReplyToMessage.SenderChat.Id) {
 		perr(F("DEBUG webhook message user id not valid"))
@@ -1130,7 +1133,7 @@ func ServerPackagesUpdate() (err error) {
 		if ! deploynow {
 			
 			if p.ValuesHash != ValuesReportedHash {
-				p.perr("VERBOSE reporting pending update")
+				p.perr("INFO reporting pending update")
 				tgmsg += tg.Bold(tg.Esc("NOT UPDATING NOW")) + tg.Esc("; update will start ") + tg.Bold(tg.Esc("in the next allowed time window")) + NL + NL
 				tgmsg += tg.Esc("TO FORCE START THIS UPDATE NOW REPLY TO THIS MESSAGE WITH TEXT \"") + tg.Code("NOW") + tg.Esc("\" (UPPERCASE)") + NL + NL
 				if tgmsgid, tgerr = p.tglog(tgmsg, 0, 0); tgerr!=nil {
@@ -1152,7 +1155,7 @@ func ServerPackagesUpdate() (err error) {
 			
 		}
 		
-		p.perr("VERBOSE INSTALLING/UPGRADING HELM RELEASE")
+		p.perr("INFO INSTALLING/UPGRADING HELM RELEASE")
 		
 		if p.UpdateDelayDuration > 0 {
 			tgmsg += tg.Bold(tg.Esc(tg.F("STARTING IN %v", p.UpdateDelayDuration))) + NL + NL
@@ -1196,20 +1199,20 @@ func ServerPackagesUpdate() (err error) {
 				helmchartutil.MergeTables(values, p.GlobalValues)
 			}
 		}
-		
+
 		helmchartutil.MergeTables(values, chartfull.Values)
-		
+
 		// TODO make sure values are correctly merged
 		//p.perr(F("DEBUG values %+v", values))
-		
+
 		// TODO objects get created in helmbot namespace if namespace not specified in the yaml manifest
-		
+
 		var dryrunstrategy helmaction.DryRunStrategy
 		dryrunstrategy = helmaction.DryRunNone
 		if *p.DryRun {
 			dryrunstrategy = helmaction.DryRunServer
 		}
-		
+
 		err = p.WriteValues("new")
 		if err!=nil {
 			p.perr(F("ERROR WriteValues [new] %v", err))
@@ -1219,7 +1222,7 @@ func ServerPackagesUpdate() (err error) {
 			}
 			return err
 		}
-		
+
 		HelmUpgrade := func() (helmrelease.Releaser, error) {
 			p.perr(F("VERBOSE starting helm release upgrade now"))
 			// https://pkg.go.dev/helm.sh/helm/v4/pkg/action#Upgrade
@@ -1233,7 +1236,7 @@ func ServerPackagesUpdate() (err error) {
 			releaser, err := act.Run(p.Name, chartfull, values)
 			return releaser, err
 		}
-		
+
 		HelmInstall := func() (helmrelease.Releaser, error) {
 			p.perr(F("VERBOSE starting helm release install now"))
 			// https://pkg.go.dev/helm.sh/helm/v4/pkg/action#Install
@@ -1249,7 +1252,13 @@ func ServerPackagesUpdate() (err error) {
 			releaser, err := act.Run(chartfull, values)
 			return releaser, err
 		}
-		
+
+		if pp := p.UninstallBeforeUpdate; len(pp)>0 {
+			for _, pname := range pp {
+				p.perr(F("INFO helm uninstall [%s]", pname))
+			}
+		}
+
 		var releaser helmrelease.Releaser
 		var err2 error
 		if isinstalled {
@@ -1263,7 +1272,7 @@ func ServerPackagesUpdate() (err error) {
 				releaser, err = HelmUpgrade()
 			}
 		}
-		
+
 		if err!=nil {
 			p.perr(F("ERROR helm Run %v", err))
 			errtext := F("%v", err)
@@ -1277,14 +1286,14 @@ func ServerPackagesUpdate() (err error) {
 			}
 			return err
 		}
-		
+
 		releaseraccessor, err := helmrelease.NewAccessor(releaser)
 		if err!=nil { return err }
-		
+
 		// TODO delay helmbot self-update for saving deployed values and hash
-		
+
 		p.perr(F(
-			"VERBOSE installed "+
+			"INFO installed "+
 				"status [%s] "+
 				"release [%s] "+
 				"namespace [%s] "+
@@ -1988,8 +1997,8 @@ func fileExists(path string) bool {
 }
 
 func perr(msg string) {
-	if strings.HasPrefix(msg, "DEBUG ") && ! DEBUG { return }
-	if strings.HasPrefix(msg, "VERBOSE ") && ! VERBOSE { return }
+	if strings.HasPrefix(msg, "DEBUG") && ! DEBUG { return }
+	if strings.HasPrefix(msg, "VERBOSE") && ! VERBOSE { return }
 	tnow := time.Now()
 	if TgToken!="" { msg = strings.ReplaceAll(msg, TgToken, "[TgToken]") }
 	if TgWebhookToken!="" { msg = strings.ReplaceAll(msg, TgWebhookToken, "[TgWebhookToken]") }

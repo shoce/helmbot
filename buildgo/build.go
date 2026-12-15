@@ -37,6 +37,7 @@ func main() {
 		exit(1)
 	}
 	perr(F("DEBUG cur dir [%s]", curdir))
+	perr("")
 	t0 := time.Now()
 	cmdargs := CMDARGS()
 	for _, cmd := range CMDS {
@@ -48,19 +49,21 @@ func main() {
 		}
 		ecmd.Env = append(ecmd.Env, ENV()...)
 		perr(F("DEBUG <%v> env ([%s])", dursince(t0), strings.Join(ecmd.Env, "] [")))
-		perr(F("INFO <%v> [%s] [%s]", dursince(t0), ecmd.Path, strings.Join(ecmd.Args, "] [")))
+		cmdargss := F("[%s] [%s]", ecmd.Path, strings.Join(ecmd.Args, "] ["))
+		perr(F("INFO <%v> (%s)", dursince(t0), cmdargss))
 		// https://pkg.go.dev/exec#Command
 		err = ecmd.Start()
 		if err!=nil {
-			perr(F("ERROR <%v> [%s] %v", dursince(t0), ecmd.Path, err))
+			perr(F("ERROR <%v> (%s) %v", dursince(t0), cmdargss, err))
 			exit(1)
 		}
 		err = ecmd.Wait()
 		if err!=nil {
-			perr(F("ERROR <%v> [%s] %v", dursince(t0), ecmd.Path, err))
+			perr(F("ERROR <%v> (%s) %v", dursince(t0), cmdargss, err))
 			exit(1)
 		}
-		perr(F("INFO <%v> [%s] finished", dursince(t0), ecmd.Path))
+		perr(F("INFO <%v> (%s) finished", dursince(t0), cmdargss))
+		perr("")
 	}
 }
 
