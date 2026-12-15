@@ -1,5 +1,5 @@
 /*
-:1260 :1730 :870 :929
+:1260 :1730 :870 :929 :1253
 conflict S3NewRequest Aton %v
 TODO
 LocalValues INSTALLING drlatestyaml(
@@ -13,7 +13,7 @@ ImagesValues diff term signal Wait
 ChartAuth GetValues func perr( VERBOSE
 chartauthuser DEBUG GetValues 
 Sleep time.Sleep DeleteValuesYss
-stamp Mkdir tglog( if !
+stamp Mkdir tglog( if ! HelmUninstall
 */
 /*
 GoGet
@@ -192,6 +192,7 @@ type PackageConfig struct {
 	EnvName string `yaml:"EnvName"`
 	Namespace string `yaml:"Namespace,omitempty"`
 	DryRun *bool `yaml:"DryRun,omitempty"`
+	Uninstall bool `yaml:"Uninstall,omitempty"`
 	
 	ChartVersion string `yaml:"ChartVersion"`
 	ChartVersionPrefix string `yaml:"ChartVersionPrefix"`
@@ -363,7 +364,7 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	slices.SortFunc(reqheaders, strings.Compare)
-	perr(F("DEBUG webhook request headers { %s }", strings.Join(reqheaders, SP)))
+	perr(F("DEBUG webhook request headers {%s}", strings.Join(reqheaders, "")))
 	w.WriteHeader(http.StatusOK)
 	var rupdate tg.Update
 	err = json.NewDecoder(bytes.NewBuffer(rbody)).Decode(&rupdate)
@@ -371,7 +372,7 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		perr(F("ERROR webhook json.Decoder.Decode %v", err))
 		return
 	}
-	if rupdate.ChannelPost.MessageId != 0 {
+	if rupdate.ChannelPost.MessageId!=0 {
 		rupdate.Message = rupdate.ChannelPost
 	}
 	perr(F("DEBUG webhook TgUpdate %+v", rupdate))
@@ -380,13 +381,13 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	perr(F("DEBUG webhook reply to message chat id valid"))
-	if rupdate.Message.ReplyToMessage==nil || (rupdate.Message.ReplyToMessage.From.Id != TgBotUserId && !slices.Contains(TgChatIds, rupdate.Message.ReplyToMessage.SenderChat.Id)) {
+	if rupdate.Message.ReplyToMessage==nil || (rupdate.Message.ReplyToMessage.From.Id != TgBotUserId && ! slices.Contains(TgChatIds, rupdate.Message.ReplyToMessage.SenderChat.Id)) {
 		perr(F("DEBUG webhook reply to message user id not valid"))
 		return
 	}
 	perr(F("DEBUG webhook reply to message user id valid"))
 	UpdateHashIdSubmatch := UpdateHashIdRe.FindStringSubmatch(rupdate.Message.ReplyToMessage.Text)
-	if len(UpdateHashIdSubmatch) == 0 {
+	if len(UpdateHashIdSubmatch)==0 {
 		perr(F("DEBUG webhook reply to message text not valid"))
 		return
 	}
@@ -411,7 +412,7 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 	perr(F("VERBOSE webhook update env name [%s]", UpdateEnvName))
 	perr(F("VERBOSE webhook update values hash [%s]", UpdateValuesHash))
 	p := PackageConfig{ChartName: UpdateChartName, EnvName: UpdateEnvName}
-	if ! slices.Contains(TgBossUserIds, rupdate.Message.From.Id) && !slices.Contains(TgChatIds, rupdate.Message.ReplyToMessage.SenderChat.Id) {
+	if ! slices.Contains(TgBossUserIds, rupdate.Message.From.Id) && ! slices.Contains(TgChatIds, rupdate.Message.ReplyToMessage.SenderChat.Id) {
 		perr(F("DEBUG webhook message user id not valid"))
 		if _, tgerr = tglog(
 			tg.Bold(tg.Esc(tg.F("Your request to force update %s-%s is NOT accepted.", p.ChartName, p.EnvName)))+NL+NL+tg.Esc("Check helmbot TgBossUserIds config value."),
@@ -582,18 +583,74 @@ func ServerPackagesUpdate() (err error) {
 	}
 	
 	for _, p := range Packages {
-		
+
 		err = GetValuesText(p.PausedFilename(), nil, false)
 		if err==nil {
 			// paused package update - skip with no error
 			p.perr(F("DEBUG update paused"))
 			continue
 		}
-		
+
+		helmenvsettings := helmcli.New()
+		helmenvsettings.SetNamespace(p.Namespace)
+		helmactioncfg := helmaction.NewConfiguration(
+			helmaction.ConfigurationSetLogger(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		)
+		err = helmactioncfg.Init(helmenvsettings.RESTClientGetter(), p.Namespace, "")
+		if err!=nil { return err }
+
+		isinstalled := false
+		for _, r := range installedreleases {
+			ra, err := helmrelease.NewAccessor(r)
+			if err!=nil { return err }
+			if ra.Name() == p.Name && ra.Namespace() == p.Namespace {
+				isinstalled = true
+			}
+		}
+		if isinstalled {
+			p.perr(F("DEBUG release [%s]/[%s] is already installed", p.Namespace,  p.Name))
+		} else {
+			p.perr(F("DEBUG release [%s]/[%s] is not installed", p.Namespace,  p.Name))
+		}
+
+		var tgmsg string
+		var tgmsgid int64
+		var tgerr error
+
+		if p.Uninstall && isinstalled {
+			p.perr(F("DEBUG Uninstall<true> release is installed"))
+			tgmsg = tg.Bold(tg.Esc(tg.F("%s %s UNINSTALL", strings.ToUpper(p.ChartName), strings.ToUpper(p.EnvName)))) + NL
+			tgmsg += tg.Code("["+ServerHostname+"]") + NL + NL
+			tgmsg += tg.Bold("STARTED") + NL + NL
+			if tgmsgid, tgerr = p.tglog(tgmsg, 0, tgmsgid); tgerr!=nil {
+				p.perr(F("ERROR tglog %v", tgerr))
+			}
+			// https://pkg.go.dev/helm.sh/helm/v4/pkg/action#Uninstall
+			HelmUninstall := helmaction.NewUninstall(helmactioncfg)
+			HelmUninstall.DryRun = *p.DryRun
+			HelmUninstall.WaitStrategy = helmkube.StatusWatcherStrategy
+			if p.NoWaitResources { HelmUninstall.WaitStrategy = helmkube.HookOnlyStrategy }
+			HelmUninstall.IgnoreNotFound = true
+			HelmUninstall.KeepHistory = true
+			resp, err := HelmUninstall.Run(p.Name)
+			if err!=nil {
+				p.perr(F("ERROR uninstall release %v", err))
+			}
+			p.perr(F("INFO uninstalled release info [-"+NL+"%s"+NL+"-]", resp.Info))
+			tgmsg += tg.Pre(resp.Info) + NL + NL
+			if tgmsgid, tgerr = p.tglog(tgmsg, 0, tgmsgid); tgerr!=nil {
+				p.perr(F("ERROR tglog %v", tgerr))
+			}
+			continue
+		} else if p.Uninstall {
+			p.perr(F("DEBUG Uninstall<true> release is not installed"))
+			continue
+		}
+
 		//
 		// READ PERMIT HASH
 		//
-		
+
 		var PermitHash string
 		err = GetValuesText(p.ValuesPermitHashFilename(), &PermitHash, true)
 		if err!=nil {
@@ -993,6 +1050,7 @@ func ServerPackagesUpdate() (err error) {
 		// COMPARE LATEST VS DEPLOYED
 		//
 		
+		//localvalusdiff := false
 		globalvaluesdiff := false
 		valuesdiff := false
 		envvaluesdiff := false
@@ -1002,17 +1060,14 @@ func ServerPackagesUpdate() (err error) {
 		if *p.GlobalValuesEnable && p.GlobalValuesText != DeployedGlobalValuesText {
 			globalvaluesdiff = true
 		}
-		
 		if p.ValuesText != DeployedValuesText {
 			valuesdiff = true
 		}
-		
 		if p.EnvValuesText != DeployedEnvValuesText {
 			envvaluesdiff = true
 		}
-		
+
 		if p.ImagesValuesText != DeployedImagesValuesText {
-			
 			DeployedImagesValuesMap := make(map[string]string)
 			yd := yaml.NewDecoder(strings.NewReader(DeployedImagesValuesText))
 			for {
@@ -1023,7 +1078,6 @@ func ServerPackagesUpdate() (err error) {
 					break
 				}
 			}
-			
 			iv1, iv2 := DeployedImagesValuesMap, p.ImagesValues
 			for name, v1 := range iv1 {
 				if v2, ok := iv2[name]; ok {
@@ -1041,9 +1095,7 @@ func ServerPackagesUpdate() (err error) {
 			}
 			slices.SortFunc(imagesvaluesdiffss, strings.Compare)
 			imagesvaluesdiff = strings.Join(imagesvaluesdiffss, NL)
-			
 			p.perr("DEBUG ImagesValues diff [-"+NL+imagesvaluesdiff+NL+"-]")
-			
 		}
 		
 		//
@@ -1051,24 +1103,14 @@ func ServerPackagesUpdate() (err error) {
 		//
 		
 		deploynow := false
-		if p.AlwaysForceNow!=nil && *p.AlwaysForceNow {
-			deploynow = true
-		}
-		if slices.Contains(p.AllowedHoursList, timenowhour) {
-			deploynow = true
-		}
-		if PermitHash == p.ValuesHash {
-			deploynow = true
-		}
+		if p.AlwaysForceNow!=nil && *p.AlwaysForceNow { deploynow = true }
+		if slices.Contains(p.AllowedHoursList, timenowhour) { deploynow = true }
+		if PermitHash == p.ValuesHash { deploynow = true }
 		p.perr(F("DEBUG deploynow <%t>", deploynow))
 		
 		//
 		// PREPARE TELEGRAM MESSAGE
 		//
-		
-		var tgmsg string
-		var tgmsgid int64
-		var tgerr error
 		
 		tgmsg = tg.Bold(tg.Esc(tg.F("%s %s UPDATE", strings.ToUpper(p.ChartName), strings.ToUpper(p.EnvName)))) + NL
 		tgmsg += tg.Code("["+ServerHostname+"]") + NL + NL
@@ -1162,34 +1204,6 @@ func ServerPackagesUpdate() (err error) {
 		
 		// TODO objects get created in helmbot namespace if namespace not specified in the yaml manifest
 		
-		helmenvsettings := helmcli.New()
-		helmenvsettings.SetNamespace(p.Namespace)
-		helmactioncfg := helmaction.NewConfiguration(
-			helmaction.ConfigurationSetLogger(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		)
-		err = helmactioncfg.Init(helmenvsettings.RESTClientGetter(), p.Namespace, "")
-		if err!=nil {
-			tgmsg += tg.Bold(tg.Esc("INTERNAL ERROR")) + NL + NL
-			if tgmsgid, tgerr = p.tglog(tgmsg, 0, tgmsgid); tgerr!=nil {
-				p.perr(F("ERROR tglog %v", tgerr))
-			}
-			return err
-		}
-		
-		isinstalled := false
-		for _, r := range installedreleases {
-			ra, err := helmrelease.NewAccessor(r)
-			if err!=nil { return err }
-			if ra.Name() == p.Name && ra.Namespace() == p.Namespace {
-				isinstalled = true
-			}
-		}
-		if isinstalled {
-			p.perr(F("VERBOSE release [%s]/[%s] is already installed", p.Namespace,  p.Name))
-		} else {
-			p.perr(F("VERBOSE release [%s]/[%s] is not installed", p.Namespace,  p.Name))
-		}
-		
 		var dryrunstrategy helmaction.DryRunStrategy
 		dryrunstrategy = helmaction.DryRunNone
 		if *p.DryRun {
@@ -1206,58 +1220,47 @@ func ServerPackagesUpdate() (err error) {
 			return err
 		}
 		
-		doupgrade := func() (helmrelease.Releaser, error) {
+		HelmUpgrade := func() (helmrelease.Releaser, error) {
 			p.perr(F("VERBOSE starting helm release upgrade now"))
 			// https://pkg.go.dev/helm.sh/helm/v4/pkg/action#Upgrade
-			helmupgrade := helmaction.NewUpgrade(helmactioncfg)
-			helmupgrade.DryRunStrategy = dryrunstrategy
-			helmupgrade.WaitStrategy = helmkube.StatusWatcherStrategy
-			if p.NoWaitResources {
-				helmupgrade.WaitStrategy = helmkube.HookOnlyStrategy
-			}
-			helmupgrade.Namespace = p.Namespace
-			helmupgrade.ServerSideApply = "true"
-			helmupgrade.ForceConflicts = true
-			releaser, err := helmupgrade.Run(
-				p.Name,
-				chartfull,
-				values,
-			)
+			act := helmaction.NewUpgrade(helmactioncfg)
+			act.DryRunStrategy = dryrunstrategy
+			act.WaitStrategy = helmkube.StatusWatcherStrategy
+			if p.NoWaitResources { act.WaitStrategy = helmkube.HookOnlyStrategy }
+			act.Namespace = p.Namespace
+			act.ServerSideApply = "true"
+			act.ForceConflicts = true
+			releaser, err := act.Run(p.Name, chartfull, values)
 			return releaser, err
 		}
 		
-		doinstall := func() (helmrelease.Releaser, error) {
+		HelmInstall := func() (helmrelease.Releaser, error) {
 			p.perr(F("VERBOSE starting helm release install now"))
 			// https://pkg.go.dev/helm.sh/helm/v4/pkg/action#Install
-			helminstall := helmaction.NewInstall(helmactioncfg)
-			helminstall.DryRunStrategy = dryrunstrategy
-			helminstall.WaitStrategy = helmkube.StatusWatcherStrategy
-			if p.NoWaitResources {
-				helminstall.WaitStrategy = helmkube.HookOnlyStrategy
-			}
-			helminstall.CreateNamespace = true
-			helminstall.Namespace = p.Namespace
-			helminstall.ReleaseName = p.Name
-			helminstall.ServerSideApply = true
-			helminstall.ForceConflicts = true
-			releaser, err := helminstall.Run(
-				chartfull,
-				values,
-			)
+			act := helmaction.NewInstall(helmactioncfg)
+			act.DryRunStrategy = dryrunstrategy
+			act.WaitStrategy = helmkube.StatusWatcherStrategy
+			if p.NoWaitResources { act.WaitStrategy = helmkube.HookOnlyStrategy }
+			act.CreateNamespace = true
+			act.Namespace = p.Namespace
+			act.ReleaseName = p.Name
+			act.ServerSideApply = true
+			act.ForceConflicts = true
+			releaser, err := act.Run(chartfull, values)
 			return releaser, err
 		}
 		
 		var releaser helmrelease.Releaser
 		var err2 error
 		if isinstalled {
-			releaser, err = doupgrade()
+			releaser, err = HelmUpgrade()
 		} else {
-			releaser, err = doinstall()
+			releaser, err = HelmInstall()
 			if err!=nil {
 				err2 = err
 				p.perr(F("ERROR helm Run %v", err))
 				p.perr(F("ERROR helm Run trying upgrade"))
-				releaser, err = doupgrade()
+				releaser, err = HelmUpgrade()
 			}
 		}
 		
@@ -1307,16 +1310,16 @@ func ServerPackagesUpdate() (err error) {
 			)
 		}
 		
-		var installstatus string
-		installstatus += tg.F("status %s", releaseraccessor.Status()) + NL
-		installstatus += tg.F("release %s", releaseraccessor.Name()) + NL
-		installstatus += tg.F("namespace %s", releaseraccessor.Namespace()) + NL
-		installstatus += tg.F("chart %s", chartfull.Metadata.Name) + NL
-		installstatus += tg.F("version %s", chartfull.Metadata.Version) + NL
+		var updatestatus string
+		updatestatus += tg.F("status %s", releaseraccessor.Status()) + NL
+		updatestatus += tg.F("release %s", releaseraccessor.Name()) + NL
+		updatestatus += tg.F("namespace %s", releaseraccessor.Namespace()) + NL
+		updatestatus += tg.F("chart %s", chartfull.Metadata.Name) + NL
+		updatestatus += tg.F("version %s", chartfull.Metadata.Version) + NL
 		if chartfull.Metadata.AppVersion!="" {
-			installstatus += tg.F("appversion %s", chartfull.Metadata.AppVersion) + NL
+			updatestatus += tg.F("appversion %s", chartfull.Metadata.AppVersion) + NL
 		}
-		tgmsg += tg.Pre(installstatus) + NL + NL
+		tgmsg += tg.Pre(updatestatus) + NL + NL
 		
 		if releasernotes!="" {
 			notes := releasernotes
@@ -1459,7 +1462,7 @@ func ProcessServersPackages(servers []ServerConfig) (packages []PackageConfig, e
 				p.UpdateDelayDuration, err = time.ParseDuration(*p.UpdateDelay)
 				if err!=nil { return nil, err }
 			}
-			if p.ChartVersion!="" && p.ChartVersionPrefix!="" && !strings.HasPrefix(p.ChartVersion, p.ChartVersionPrefix) {
+			if p.ChartVersion!="" && p.ChartVersionPrefix!="" && ! strings.HasPrefix(p.ChartVersion, p.ChartVersionPrefix) {
 				return nil, EF("package ChartVersion does not match ChartVersionPrefix")
 			}
 			if p.ChartVersionKey=="" {
@@ -1510,7 +1513,7 @@ func DeleteValues(fname string) (err error) {
 func GetValuesTextFile(fname string, valuestext *string, notexistok bool) (err error) {
 	fpath := filepath.Join(ConfigDir, fname)
 	bb, err := os.ReadFile(fpath)
-	if os.IsNotExist(err) && !notexistok {
+	if os.IsNotExist(err) && ! notexistok {
 		return EF("GetValuesTextFile [%s] does not exist", fname)
 	} else if os.IsNotExist(err) && notexistok {
 	} else if err!=nil {
@@ -1618,7 +1621,7 @@ func GetValuesTextS3(name string, valuestext *string, notexistok bool) (err erro
 		return EF("%s: %w", name, err)
 	} else if resp, err := http.DefaultClient.Do(req); err!=nil {
 		return EF("%s: %w", name, err)
-	} else if resp.StatusCode == 404 && !notexistok {
+	} else if resp.StatusCode == 404 && ! notexistok {
 		return EF("%s: s3 server response status %s", name, resp.Status)
 	} else if resp.StatusCode == 404 && notexistok {
 		respbody = ""
@@ -1761,7 +1764,7 @@ func drlatestyaml(helmvalues map[string]interface{}, drlatestyamlitems []DrLates
 			}
 			perr(F("DEBUG drlatestyaml [%s] empty, fetching versions list", AtonString(imagenamereplace)))
 			imageurl := hvvalue.(string)
-			if ! strings.HasPrefix(imageurl, "https://") && !strings.HasPrefix(imageurl, "http://") {
+			if ! strings.HasPrefix(imageurl, "https://") && ! strings.HasPrefix(imageurl, "http://") {
 				imageurl = "https://" + imageurl
 			}
 			var u *url.URL
@@ -1824,10 +1827,10 @@ func ImagesValuesToList(imagesvaluesmap map[string]interface{}) (imagesvalueslis
 func TgSetWebhook(url string, allowedupdates []string, secrettoken string) error {
 	perr(F("DEBUG TgSetWebhook url [%s] allowedupdates (%s)) secrettoken [%s]", url, allowedupdates, secrettoken))
 	swreq := TgSetWebhookRequest{
-		Url:            url,
+		Url: url,
 		MaxConnections: TgWebhookMaxConnections,
 		AllowedUpdates: allowedupdates,
-		SecretToken:    secrettoken,
+		SecretToken: secrettoken,
 	}
 	swreqjs, err := json.Marshal(swreq)
 	if err!=nil { return err }
@@ -1849,23 +1852,23 @@ func TgSetWebhook(url string, allowedupdates []string, secrettoken string) error
 	if err!=nil { return EF("io.ReadAll: %w", err) }
 	err = json.NewDecoder(bytes.NewBuffer(swrespbody)).Decode(&swresp)
 	if err!=nil { return EF("json.Decoder.Decode: %w", err) }
-	if ! swresp.OK || !swresp.Result {
+	if ! swresp.OK || ! swresp.Result {
 		return EF("url [%s] data [%s] api response not ok %+v", AtonString(tgapiurl), AtonString(string(swreqjs)), swresp)
 	}
 	return nil
 }
 
 type TgSetWebhookRequest struct {
-	Url            string   `json:"url"`
-	MaxConnections int64    `json:"max_connections"`
+	Url string `json:"url"`
+	MaxConnections int64 `json:"max_connections"`
 	AllowedUpdates []string `json:"allowed_updates"`
-	SecretToken    string   `json:"secret_token,omitempty"`
+	SecretToken string `json:"secret_token,omitempty"`
 }
 
 type TgSetWebhookResponse struct {
-	OK          bool   `json:"ok"`
+	OK bool   `json:"ok"`
 	Description string `json:"description"`
-	Result      bool   `json:"result"`
+	Result bool   `json:"result"`
 }
 
 func AtonString(tt string) (aton string) {
@@ -1985,8 +1988,8 @@ func fileExists(path string) bool {
 }
 
 func perr(msg string) {
-	if strings.HasPrefix(msg, "DEBUG ") && !DEBUG { return }
-	if strings.HasPrefix(msg, "VERBOSE ") && !VERBOSE { return }
+	if strings.HasPrefix(msg, "DEBUG ") && ! DEBUG { return }
+	if strings.HasPrefix(msg, "VERBOSE ") && ! VERBOSE { return }
 	tnow := time.Now()
 	if TgToken!="" { msg = strings.ReplaceAll(msg, TgToken, "[TgToken]") }
 	if TgWebhookToken!="" { msg = strings.ReplaceAll(msg, TgWebhookToken, "[TgWebhookToken]") }
@@ -1994,8 +1997,8 @@ func perr(msg string) {
 }
 
 func (p *PackageConfig) perr(msg string) {
-	if strings.HasPrefix(msg, "DEBUG ") && !DEBUG { return }
-	if strings.HasPrefix(msg, "VERBOSE ") && !VERBOSE { return }
+	if strings.HasPrefix(msg, "DEBUG") && ! DEBUG { return }
+	if strings.HasPrefix(msg, "VERBOSE") && ! VERBOSE { return }
 	perr(SPAC+p.Name+SP+msg)
 }
 
@@ -2042,22 +2045,18 @@ func tglog(msg string, chatid, replyid, editid int64) (msgid int64, err error) {
 
 func init() {
 	var err error
-
 	perr(F("INFO helmbot version [%s]", VERSION))
-
 	HOSTNAME, err = os.Hostname()
 	if err!=nil {
 		perr(F("ERROR get hostname %v", err))
 		exit(1)
 	}
 	perr(F("INFO HOSTNAME [%s]", HOSTNAME))
-
 	UpdateHashIdRe, err = regexp.Compile(UpdateHashIdReString)
 	if err!=nil {
 		perr(F("ERROR regexp [%s] compile %v", UpdateHashIdReString, err))
 		exit(1)
 	}
-
 	if os.Getenv("VERBOSE")!="" { VERBOSE = true }
 	if os.Getenv("DEBUG")!="" {
 		DEBUG = true
@@ -2067,13 +2066,11 @@ func init() {
 	}
 	perr(F("INFO VERBOSE <%t>", VERBOSE))
 	perr(F("INFO DEBUG <%t>", DEBUG))
-
 	ServerHostname = os.Getenv("ServerHostname")
 	if ServerHostname=="" {
 		perr(F("ERROR empty ServerHostname env var"))
 		exit(1)
 	}
-
 	ConfigDir = os.Getenv("ConfigDir")
 	perr(F("INFO ConfigDir [%s]", ConfigDir))
 	if ConfigDir=="" {
@@ -2088,12 +2085,10 @@ func init() {
 		perr(F("ERROR ConfigDir [%s] does not exist", ConfigDir))
 		exit(1)
 	}
-
 	ConfigFilename = os.Getenv("ConfigFilename")
 	perr(F("INFO ConfigFilename [%s]", ConfigFilename))
 	HostConfigFilename = os.Getenv("HostConfigFilename")
 	perr(F("INFO HostConfigFilename [%s]", HostConfigFilename))
-
 	if v := os.Getenv("PackagesUpgradeInterval"); v!="" {
 		if d, err := time.ParseDuration(v); err!=nil {
 			perr(F("ERROR parse duration PackagesUpgradeInterval [%s] %v", v, err))
@@ -2106,7 +2101,6 @@ func init() {
 		exit(1)
 	}
 	perr(F("INFO PackagesUpgradeInterval <%s>", PackagesUpgradeInterval))
-
 	if v := os.Getenv("ValuesYssUrl"); v=="" {
 		perr(F("WARNING empty ValuesYssUrl env var"))
 	} else if _, err := url.Parse(v); err!=nil {
@@ -2123,7 +2117,6 @@ func init() {
 	if YssClient.Pass=="" && YssClient.Url!="" {
 		perr(F("WARNING empty ValuesYssPass env var"))
 	}
-
 	ValuesS3Url = os.Getenv("ValuesS3Url")
 	if ValuesS3Url=="" {
 		perr(F("WARNING empty ValuesS3Url env var"))
@@ -2143,12 +2136,10 @@ func init() {
 	if ValuesS3Pass=="" && ValuesS3UrlHost!="" {
 		perr(F("WARNING empty ValuesS3Pass env var"))
 	}
-
 	ListenAddr = os.Getenv("ListenAddr")
 	if ListenAddr=="" {
 		ListenAddr = ListenAddrDefault
 	}
-
 	if v := os.Getenv("TgApiUrl"); v!="" {
 		TgApiUrl = v
 		tg.ApiUrl = TgApiUrl
