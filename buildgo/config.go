@@ -6,7 +6,6 @@ func FmtVersion(t time.Time) string {
 	return F("%d.%02d%02d.%02d%02d%02d", t.Year()%1000, t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second())
 }
 var (
-NAME = "ghcr.io/shoce/helmbot"
 CMDS = [][]string {
 	[]string {
 		"container",
@@ -25,9 +24,11 @@ CMDS = [][]string {
 		"push",
 	},
 }
+IMAGE = "ghcr.io/shoce/helmbot/dev"
+VERSION = FmtVersion(time.Now().UTC())
 CMDARGS = func() []string {
 	return []string {
-		NAME + "/dev:" + FmtVersion(time.Now().UTC()),
+		IMAGE + ":" + VERSION,
 	}
 }
 ENVKEEP = []string {"USER", "HOME", "PATH", "GOROOT", "GOPATH"}

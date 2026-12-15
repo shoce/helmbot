@@ -14,7 +14,8 @@ ChartAuth GetValues func perr( VERBOSE
 chartauthuser DEBUG GetValues 
 Sleep time.Sleep DeleteValuesYss
 stamp Mkdir tglog( if ! HelmUninstall
-fmttime UninstallBeforeUpdate 
+fmttime UninstallBeforeUpdate new
+LocalValues
 */
 /*
 GoGet
@@ -261,6 +262,9 @@ func (p *PackageConfig) EnvValuesFilename() string {
 }
 func (p *PackageConfig) ImagesValuesFilename() string {
 	return F("%s.images.values.yaml", p.FullName())
+}
+func (p *PackageConfig) LocalValuesFilename() string {
+	return "local.values.yaml"
 }
 
 func (p *PackageConfig) ValuesReportedHashFilename() string {
@@ -971,19 +975,19 @@ func ServerPackagesUpdate() (err error) {
 		// LATEST VALUES HASH
 		//
 		
-		var allvaluestext string
+		var AllValuesText string
 		if p.LocalValues==nil {
-			allvaluestext = p.ValuesText + p.EnvValuesText + p.ImagesValuesText
+			AllValuesText = p.ValuesText + p.EnvValuesText + p.ImagesValuesText
 			if *p.GlobalValuesEnable {
-				allvaluestext = p.GlobalValuesText + allvaluestext
+				AllValuesText = p.GlobalValuesText + AllValuesText
 			}
 		} else {
 			localvaluesbb, err := yaml.MarshalWithOptions(p.LocalValues, yaml.JSON(), yaml.Flow(false))
 			if err!=nil { return err }
 			p.LocalValuesText = string(localvaluesbb) + NL
-			allvaluestext = p.LocalValuesText + p.ImagesValuesText
+			AllValuesText = p.LocalValuesText + p.ImagesValuesText
 		}
-		p.ValuesHash = F("%x", sha256.Sum256([]byte(allvaluestext)))[:HashLength]
+		p.ValuesHash = F("%x", sha256.Sum256([]byte(AllValuesText)))[:HashLength]
 
 		//
 		// READ DEPLOYED HASH
@@ -1027,6 +1031,7 @@ func ServerPackagesUpdate() (err error) {
 		var DeployedValuesText string
 		var DeployedEnvValuesText string
 		var DeployedImagesValuesText string
+		var DeployedLocalValuesText string
 
 		if p.LocalValues==nil {
 			if *p.GlobalValuesEnable {
@@ -1048,17 +1053,21 @@ func ServerPackagesUpdate() (err error) {
 		if err!=nil {
 			p.perr(F("ERROR GetValuesTextFile %v", err))
 		}
+		err = GetValuesTextFile(filepath.Join(p.FullName(), p.LocalValuesFilename()), &DeployedLocalValuesText, false)
+		if err!=nil {
+			p.perr(F("ERROR GetValuesTextFile %v", err))
+		}
 
 		//
 		// COMPARE LATEST VS DEPLOYED
 		//
 		
-		//localvalusdiff := false
 		globalvaluesdiff := false
 		valuesdiff := false
 		envvaluesdiff := false
 		var imagesvaluesdiffss []string
 		var imagesvaluesdiff string
+		localvaluesdiff := false
 		
 		if *p.GlobalValuesEnable && p.GlobalValuesText != DeployedGlobalValuesText {
 			globalvaluesdiff = true
@@ -1100,21 +1109,25 @@ func ServerPackagesUpdate() (err error) {
 			imagesvaluesdiff = strings.Join(imagesvaluesdiffss, NL)
 			p.perr("DEBUG ImagesValues diff [-"+NL+imagesvaluesdiff+NL+"-]")
 		}
-		
+
+		if p.LocalValuesText != DeployedLocalValuesText {
+			localvaluesdiff = true
+		}
+
 		//
 		// CHECK IF DEPLOY IS ALLOWED NOW
 		//
-		
+
 		deploynow := false
 		if p.AlwaysForceNow!=nil && *p.AlwaysForceNow { deploynow = true }
 		if slices.Contains(p.AllowedHoursList, timenowhour) { deploynow = true }
 		if PermitHash == p.ValuesHash { deploynow = true }
 		p.perr(F("DEBUG deploynow <%t>", deploynow))
-		
+
 		//
 		// PREPARE TELEGRAM MESSAGE
 		//
-		
+
 		tgmsg = tg.Bold(tg.Esc(tg.F("%s %s UPDATE", strings.ToUpper(p.ChartName), strings.ToUpper(p.EnvName)))) + NL
 		tgmsg += tg.Code("["+ServerHostname+"]") + NL + NL
 		if globalvaluesdiff {
@@ -1129,7 +1142,10 @@ func ServerPackagesUpdate() (err error) {
 		if imagesvaluesdiff!="" {
 			tgmsg += tg.Code(p.ImagesValuesFilename()) + " diff:" + NL + tg.Pre(imagesvaluesdiff) + NL + NL
 		}
-		
+		if localvaluesdiff {
+			tgmsg += tg.Code(p.LocalValuesFilename()) + " changed" + NL + NL
+		}
+
 		if ! deploynow {
 			
 			if p.ValuesHash != ValuesReportedHash {
@@ -1213,9 +1229,9 @@ func ServerPackagesUpdate() (err error) {
 			dryrunstrategy = helmaction.DryRunServer
 		}
 
-		err = p.WriteValues("new")
+		err = p.WriteValues(p.ValuesHash)
 		if err!=nil {
-			p.perr(F("ERROR WriteValues [new] %v", err))
+			p.perr(F("ERROR WriteValues [%s] %v", p.ValuesHash, err))
 			tgmsg += tg.Bold(tg.Esc("INTERNAL ERROR")) + NL + NL
 			if tgmsgid, tgerr = p.tglog(tgmsg, 0, tgmsgid); tgerr!=nil {
 				p.perr(F("ERROR tglog %v", tgerr))
@@ -1674,12 +1690,10 @@ func PutValuesTextS3(name string, valuestext string) (err error) {
 }
 
 func DeleteValuesYss(name string) (err error) {
-	perr(F("DEBUG DeleteValuesYss [%s]", AtonString(name)))
 	err = YssClient.Delete(name)
 	return err
 }
 func GetValuesTextYss(name string, valuestext *string, notexistok bool) (err error) {
-	perr(F("DEBUG GetValuesTextYss [%s]", AtonString(name)))
 	bb, err := YssClient.Get(name)
 	if err!=nil {
 		// TODO check err is not exist
@@ -1691,7 +1705,6 @@ func GetValuesTextYss(name string, valuestext *string, notexistok bool) (err err
 	return nil
 }
 func GetValuesYss(name string, valuestext *string, values interface{}) (err error) {
-	perr(F("DEBUG GetValuesYss [%s]", AtonString(name)))
 	if valuestext==nil {
 		var valuestext1 string
 		valuestext = &valuestext1
@@ -1704,10 +1717,6 @@ func GetValuesYss(name string, valuestext *string, values interface{}) (err erro
 	return nil
 }
 func PutValuesTextYss(name string, valuestext string) (err error) {
-	perr(F(
-		"DEBUG PutValuesTextYss name[%s] len<%d> data[%s]", 
-		AtonString(name), len(valuestext), strings.ReplaceAll(valuestext, NL, " <nl> "),
-	))
 	err = YssClient.Put(name, []byte(valuestext))
 	return err
 }
@@ -2070,7 +2079,7 @@ func init() {
 	if os.Getenv("DEBUG")!="" {
 		DEBUG = true
 		tg.DEBUG = DEBUG
-		YssClient.DEBUG = DEBUG
+		//YssClient.DEBUG = DEBUG
 		VERBOSE = true
 	}
 	perr(F("INFO VERBOSE <%t>", VERBOSE))
