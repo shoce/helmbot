@@ -15,7 +15,8 @@ chartauthuser DEBUG GetValues
 Sleep time.Sleep DeleteValuesYss
 stamp Mkdir tglog( if ! HelmUninstall
 fmttime UninstallBeforeUpdate new
-LocalValues
+LocalValues Uninstall Hook WaitStrategy
+Timeout
 */
 /*
 GoGet
@@ -91,6 +92,7 @@ const (
 	ConfigLocalFilename = "helmbot.config.local.yaml"
 	TgApiUrlDef = "https://api.telegram.org"
 	HttpTimeoutDef = 2 * time.Second
+	HelmTimeoutDef = 111 * time.Second
 )
 
 var (
@@ -196,7 +198,6 @@ type PackageConfig struct {
 	Namespace string `yaml:"Namespace,omitempty"`
 	DryRun *bool `yaml:"DryRun,omitempty"`
 	Uninstall bool `yaml:"Uninstall,omitempty"`
-	UninstallBeforeUpdate []string `yaml:"UninstallBeforeUpdate,flow,omitempty"`
 
 	ChartVersion string `yaml:"ChartVersion"`
 	ChartVersionPrefix string `yaml:"ChartVersionPrefix"`
@@ -624,7 +625,11 @@ func ServerPackagesUpdate() (err error) {
 		var tgmsgid int64
 		var tgerr error
 
-		if p.Uninstall && isinstalled {
+		if p.Uninstall {
+			if ! isinstalled {
+				p.perr(F("DEBUG Uninstall<true> release is not installed"))
+				continue
+			}
 			p.perr(F("DEBUG Uninstall<true> release is installed"))
 			tgmsg = tg.Bold(tg.Esc(tg.F("%s %s UNINSTALL", strings.ToUpper(p.ChartName), strings.ToUpper(p.EnvName)))) + NL
 			tgmsg += tg.Code("["+ServerHostname+"]") + NL + NL
@@ -648,9 +653,6 @@ func ServerPackagesUpdate() (err error) {
 			if tgmsgid, tgerr = p.tglog(tgmsg, 0, tgmsgid); tgerr!=nil {
 				p.perr(F("ERROR tglog %v", tgerr))
 			}
-			continue
-		} else if p.Uninstall {
-			p.perr(F("DEBUG Uninstall<true> release is not installed"))
 			continue
 		}
 
@@ -1246,6 +1248,7 @@ func ServerPackagesUpdate() (err error) {
 			act.DryRunStrategy = dryrunstrategy
 			act.WaitStrategy = helmkube.StatusWatcherStrategy
 			if p.NoWaitResources { act.WaitStrategy = helmkube.HookOnlyStrategy }
+			act.Timeout = HelmTimeoutDef
 			act.Namespace = p.Namespace
 			act.ServerSideApply = "true"
 			act.ForceConflicts = true
@@ -1260,6 +1263,7 @@ func ServerPackagesUpdate() (err error) {
 			act.DryRunStrategy = dryrunstrategy
 			act.WaitStrategy = helmkube.StatusWatcherStrategy
 			if p.NoWaitResources { act.WaitStrategy = helmkube.HookOnlyStrategy }
+			act.Timeout = HelmTimeoutDef
 			act.CreateNamespace = true
 			act.Namespace = p.Namespace
 			act.ReleaseName = p.Name
@@ -1267,12 +1271,6 @@ func ServerPackagesUpdate() (err error) {
 			act.ForceConflicts = true
 			releaser, err := act.Run(chartfull, values)
 			return releaser, err
-		}
-
-		if pp := p.UninstallBeforeUpdate; len(pp)>0 {
-			for _, pname := range pp {
-				p.perr(F("INFO helm uninstall [%s]", pname))
-			}
 		}
 
 		var releaser helmrelease.Releaser

@@ -11,7 +11,6 @@ const (
 	NL = "\n"
 )
 var (
-	DEBUG bool
 	F = fmt.Sprintf
 	pout = fmt.Print
 	exit = os.Exit
@@ -20,11 +19,6 @@ var (
 func perr(msg string) {
 	if strings.HasPrefix(msg, "DEBUG") && ! DEBUG { return }
 	fmt.Fprint(os.Stderr, msg+NL)
-}
-func init() {
-	//DEBUG = true
-	if v := os.Getenv("DEBUG"); v != "" { DEBUG = true }
-	perr(F("INFO DEBUG <%t>", DEBUG))
 }
 func dursince(t0 time.Time) time.Duration { return time.Since(t0).Truncate(time.Second/10) }
 func main() {
@@ -39,18 +33,22 @@ func main() {
 	perr(F("DEBUG cur dir [%s]", curdir))
 	perr("")
 	t0 := time.Now()
-	cmdargs := CMDARGS()
 	for _, cmd := range CMDS {
-		ecmd := exec.Command(cmd[0], append(cmd[1:], cmdargs...)...)
+		ecmd := exec.Command(cmd[0], cmd[1:]...)
 		ecmd.Stdout = os.Stdout
 		ecmd.Stderr = os.Stderr
 		for _, e := range ENVKEEP {
 			ecmd.Env = append(ecmd.Env, e+"="+os.Getenv(e))
 		}
-		ecmd.Env = append(ecmd.Env, ENV()...)
+		ecmd.Env = append(ecmd.Env, ENV...)
 		perr(F("DEBUG <%v> env ([%s])", dursince(t0), strings.Join(ecmd.Env, "] [")))
 		cmdargss := F("[%s] [%s]", ecmd.Path, strings.Join(ecmd.Args, "] ["))
 		perr(F("INFO <%v> (%s)", dursince(t0), cmdargss))
+		if DRYRUN {
+			perr(F("INFO <%v> (%s) finished dryrun", dursince(t0), cmdargss))
+			perr("")
+			continue
+		}
 		// https://pkg.go.dev/exec#Command
 		err = ecmd.Start()
 		if err!=nil {
