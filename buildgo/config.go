@@ -51,8 +51,10 @@ func init() {
 
 	CMDS = [][]string {
 		[]string {
-			"echo",
-			F("IMAGE [%s] VERSION [%s]", IMAGE, VERSION),
+			"echo", F("IMAGE [%s]", IMAGE),
+		},
+		[]string {
+			"echo", F("VERSION [%s]", VERSION),
 		},
 		[]string {
 			"container",

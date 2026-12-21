@@ -1,5 +1,6 @@
 /*
 :
+%d
 */
 /*
 GoGet
@@ -1657,7 +1658,7 @@ func GetValuesS3(name string, valuestext *string, values interface{}) (err error
 }
 func PutValuesTextS3(name string, valuestext string) (err error) {
 	perr(F(
-		"DEBUG PutValuesTextS3 len %d %s [%s]", 
+		"DEBUG PutValuesTextS3 len <%d> %s [%s]", 
 		len(valuestext), name, strings.ReplaceAll(valuestext, NL, " <nl> "),
 	))
 	if req, err := S3NewRequest(http.MethodPut, name, []byte(valuestext)); err!=nil {
@@ -1965,10 +1966,7 @@ func AtonListStrings(ss []string) (aton string) {
 }
 
 func fmttime(t time.Time) (ts string) {
-	ts = F(
-		"%d:%02d%02d::%02d%02d",
-		t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(),
-	)
+	ts = F("%d:%02d%02d::%02d%02d", t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute())
 	// https://pkg.go.dev/time#Time.Zone
 	if _, tzoffset := t.Zone(); tzoffset==0 { ts += "+" } else { ts += "-" }
 	return ts
@@ -2009,7 +2007,7 @@ func (p *PackageConfig) tglog(tgmsg string, tgreplyid, tgeditid int64) (msgid in
 }
 
 func tglog(msg string, chatid, replyid, editid int64) (msgid int64, err error) {
-	perr("INFO tglog chatid<%d> replyid<%d> editid<%d> msg[-" + NL + msg + NL + "-]")
+	perr(F("INFO tglog chatid<%d> replyid<%d> editid<%d> msg[-%s%s%s-]", chatid, replyid, editid, NL, msg, NL))
 	req := tg.SendMessageRequest{
 		ChatId: FI(chatid, 10),
 		MessageId: editid,
