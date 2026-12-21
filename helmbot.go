@@ -1,22 +1,5 @@
 /*
-:1260 :1730 :870 :929 :1253
-conflict S3NewRequest Aton %v
-TODO
-LocalValues INSTALLING drlatestyaml(
-local.values.yaml AllowedHours
-AtonList LocalValues yaml. Marshal
-DEBUG repo helm chart 
-ChartVersionPrefix
-drlatestyaml hrclient
-registry.NewClient installstatus
-ImagesValues diff term signal Wait
-ChartAuth GetValues func perr( VERBOSE
-chartauthuser DEBUG GetValues 
-Sleep time.Sleep DeleteValuesYss
-stamp Mkdir tglog( if ! HelmUninstall
-fmttime UninstallBeforeUpdate new
-LocalValues Uninstall Hook WaitStrategy
-Timeout
+:
 */
 /*
 GoGet
@@ -1984,7 +1967,7 @@ func AtonListStrings(ss []string) (aton string) {
 func fmttime(t time.Time) (ts string) {
 	ts = F(
 		"%d:%02d%02d::%02d%02d",
-		t.Year()%1000, t.Month(), t.Day(), t.Hour(), t.Minute(),
+		t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(),
 	)
 	// https://pkg.go.dev/time#Time.Zone
 	if _, tzoffset := t.Zone(); tzoffset==0 { ts += "+" } else { ts += "-" }
