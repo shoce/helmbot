@@ -1,6 +1,6 @@
 /*
 :
-%d
+%d Timeout GetValuesText( Yss notfoundok
 */
 /*
 GoGet
@@ -19,6 +19,7 @@ import (
 //	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/ioutil"
@@ -649,7 +650,7 @@ func ServerPackagesUpdate() (err error) {
 		if err!=nil {
 			p.perr(F("ERROR GetValuesText %v", err))
 		}
-		
+
 		updatetimestampfilepath := filepath.Join(ConfigDir, p.UpdateTimestampFilename())
 		if YssClient.Url=="" {
 			if fstat, err := os.Stat(updatetimestampfilepath); err==nil {
@@ -668,9 +669,9 @@ func ServerPackagesUpdate() (err error) {
 				}
 			}
 		}
-		
+
 		// TODO check values for updates more often but not images.values
-		
+
 		if PermitHash=="" {
 			if d := time.Now().Sub(p.UpdateTimestamp).Truncate(time.Second); d < p.UpdateIntervalDuration {
 				p.perr(F("DEBUG <%s> until next update", p.UpdateIntervalDuration-d))
@@ -942,7 +943,7 @@ func ServerPackagesUpdate() (err error) {
 		//
 		
 		if YssClient.Url!="" {
-			err = YssClient.Put(p.UpdateTimestampFilename(), nil)
+			_, err = YssClient.Put(p.UpdateTimestampFilename(), nil)
 			if err!=nil {
 					p.perr(F("ERROR update timestamp file [%s] %v", p.UpdateTimestampFilename(), err))
 			}
@@ -980,7 +981,7 @@ func ServerPackagesUpdate() (err error) {
 		//
 		
 		var ValuesDeployedHash string
-		err = GetValuesText(p.ValuesDeployedHashFilename(), &ValuesDeployedHash, true)
+		err = GetValuesText(p.ValuesDeployedHashFilename(), &ValuesDeployedHash, false)
 		if err!=nil {
 			p.perr(F("ERROR GetValuesText %v", err))
 			continue
@@ -1493,10 +1494,10 @@ func ProcessServersPackages(servers []ServerConfig) (packages []PackageConfig, e
 	return packages, nil
 }
 
-func GetValuesText(fname string, valuestext *string, notexistok bool) (err error) {
-	if YssClient.Url!="" { return GetValuesTextYss(fname, valuestext, notexistok) }
-	if ValuesS3UrlHost!="" { return GetValuesTextS3(fname, valuestext, notexistok) }
-	return GetValuesTextFile(fname, valuestext, notexistok)
+func GetValuesText(fname string, valuestext *string, notfoundok bool) (err error) {
+	if YssClient.Url!="" { return GetValuesTextYss(fname, valuestext, notfoundok) }
+	if ValuesS3UrlHost!="" { return GetValuesTextS3(fname, valuestext, notfoundok) }
+	return GetValuesTextFile(fname, valuestext, notfoundok)
 }
 
 func GetValues(fname string, valuestext *string, values interface{}) (err error) {
@@ -1517,12 +1518,12 @@ func DeleteValues(fname string) (err error) {
 	return DeleteValuesFile(fname)
 }
 
-func GetValuesTextFile(fname string, valuestext *string, notexistok bool) (err error) {
+func GetValuesTextFile(fname string, valuestext *string, notfoundok bool) (err error) {
 	fpath := filepath.Join(ConfigDir, fname)
 	bb, err := os.ReadFile(fpath)
-	if os.IsNotExist(err) && ! notexistok {
+	if os.IsNotExist(err) && ! notfoundok {
 		return EF("GetValuesTextFile [%s] does not exist", fname)
-	} else if os.IsNotExist(err) && notexistok {
+	} else if os.IsNotExist(err) && notfoundok {
 	} else if err!=nil {
 		return EF("GetValuesTextFile [%s] %w", fname, err)
 	}
@@ -1622,17 +1623,17 @@ func DeleteValuesS3(name string) (err error) {
 	}
 	return nil
 }
-func GetValuesTextS3(name string, valuestext *string, notexistok bool) (err error) {
+func GetValuesTextS3(name string, valuestext *string, notfoundok bool) (err error) {
 	var respbody string
 	if req, err := S3NewRequest(http.MethodGet, name, nil); err!=nil {
 		return EF("%s: %w", name, err)
 	} else if resp, err := http.DefaultClient.Do(req); err!=nil {
 		return EF("%s: %w", name, err)
-	} else if resp.StatusCode == 404 && ! notexistok {
+	} else if resp.StatusCode == http.StatusNotFound && ! notfoundok {
 		return EF("%s: s3 server response status %s", name, resp.Status)
-	} else if resp.StatusCode == 404 && notexistok {
+	} else if resp.StatusCode == http.StatusNotFound && notfoundok {
 		respbody = ""
-	} else if resp.StatusCode != 200 {
+	} else if resp.StatusCode != http.StatusOK {
 		bb, err := ioutil.ReadAll(resp.Body)
 		if err!=nil { perr(F("ERROR GetValuesTextS3 resp.Body ReadAll %v", err)) }
 		return EF("%s: s3 server response status <%d> body [%s]", name, resp.StatusCode, string(bb))
@@ -1675,11 +1676,12 @@ func DeleteValuesYss(name string) (err error) {
 	err = YssClient.Delete(name)
 	return err
 }
-func GetValuesTextYss(name string, valuestext *string, notexistok bool) (err error) {
-	bb, err := YssClient.Get(name)
+func GetValuesTextYss(name string, valuestext *string, notfoundok bool) (err error) {
+	bb, _, err := YssClient.Get(name)
 	if err!=nil {
-		// TODO check err is not exist
-		if notexistok { return nil }
+		if errors.Is(err, yssclient.ErrorNotFound) {
+			if notfoundok { return nil } else { return err }
+		}
 		return err
 	}
 	respbody := string(bb)
@@ -1699,7 +1701,7 @@ func GetValuesYss(name string, valuestext *string, values interface{}) (err erro
 	return nil
 }
 func PutValuesTextYss(name string, valuestext string) (err error) {
-	err = YssClient.Put(name, []byte(valuestext))
+	_, err = YssClient.Put(name, []byte(valuestext))
 	return err
 }
 
