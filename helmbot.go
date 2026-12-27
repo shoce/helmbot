@@ -1,6 +1,6 @@
 /*
 :
-%d Timeout GetValuesText( Yss notfoundok
+%d Timeout GetValuesText( Yss notfoundok DeployedHash
 */
 /*
 GoGet
@@ -981,7 +981,7 @@ func ServerPackagesUpdate() (err error) {
 		//
 		
 		var ValuesDeployedHash string
-		err = GetValuesText(p.ValuesDeployedHashFilename(), &ValuesDeployedHash, false)
+		err = GetValuesText(p.ValuesDeployedHashFilename(), &ValuesDeployedHash, true)
 		if err!=nil {
 			p.perr(F("ERROR GetValuesText %v", err))
 			continue
@@ -1521,10 +1521,8 @@ func DeleteValues(fname string) (err error) {
 func GetValuesTextFile(fname string, valuestext *string, notfoundok bool) (err error) {
 	fpath := filepath.Join(ConfigDir, fname)
 	bb, err := os.ReadFile(fpath)
-	if os.IsNotExist(err) && ! notfoundok {
-		return EF("GetValuesTextFile [%s] does not exist", fname)
-	} else if os.IsNotExist(err) && notfoundok {
-	} else if err!=nil {
+	if err!=nil {
+		if os.IsNotExist(err)  && notfoundok { return nil }
 		return EF("GetValuesTextFile [%s] %w", fname, err)
 	}
 	if valuestext!=nil {
