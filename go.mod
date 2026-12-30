@@ -6,8 +6,8 @@ require (
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/goccy/go-yaml v1.19.2
 	github.com/rusenask/docker-registry-client v0.0.0-20200210164146-049272422097
-	github.com/shoce/tg v0.261217.1401
-	github.com/shoce/yss v0.0.0-20261224014233-949b021e485d
+	github.com/shoce/tg v0.261221.855
+	github.com/shoce/yss v0.0.0-20261224062145-b50f315aaa8e
 	golang.org/x/text v0.45.0
 	helm.sh/helm/v4 v4.3.3
 )
